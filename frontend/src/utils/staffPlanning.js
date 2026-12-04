@@ -778,10 +778,14 @@ export function buildMonthRecapPages({
       const period = week.startDate === week.endDate
         ? formatShortDate(week.startDate)
         : `${formatShortDate(week.startDate)} – ${formatShortDate(week.endDate)}`;
+      const counterHours = Number(week.counterHours) || 0;
+      const paidLabel = counterHours > 0
+        ? `${formatHours(week.paidHours)} (dont ${formatHours(counterHours)} de compteur)`
+        : formatHours(week.paidHours);
       return `<tr>
         <td>S${week.weekNumber}</td>
         <td>${period}</td>
-        <td>${formatHours(week.paidHours)}</td>
+        <td>${paidLabel}</td>
         <td>${formatHours(week.nightHours)}</td>
         <td>${formatHours(week.ot25)}</td>
         <td>${formatHours(week.ot50)}</td>

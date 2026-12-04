@@ -528,11 +528,47 @@ function mondayLocalFromIsoWeek(weekNumber, year) {
   return result;
 }
 
+function weekKeyFromIsoDate(isoDate) {
+  const [yearPart, monthPart, dayPart] = String(isoDate || '').split('-').map(Number);
+  if (!yearPart || !monthPart || !dayPart) return '';
+  const info = hours.getISOWeekInfo(new Date(Date.UTC(yearPart, monthPart - 1, dayPart)));
+  return `${info.year}-W${String(info.weekNumber).padStart(2, '0')}`;
+}
+
 function applyRecupToMonth(acc, row, prefix) {
   const monday = (row.days || []).find((day) => day.day === 'Lundi')?.date;
   if (monday && String(monday).startsWith(prefix)) {
     acc.paidHours -= Number(row.recupHours) || 0;
   }
+}
+
+function recordCounterHours(acc, row, prefix) {
+  const monday = (row.days || []).find((day) => day.day === 'Lundi')?.date;
+  const recup = Number(row.recupHours) || 0;
+  if (!monday || !String(monday).startsWith(prefix) || recup >= 0) return;
+  const key = weekKeyFromIsoDate(monday);
+  if (!key) return;
+  if (!acc.counterByWeek) acc.counterByWeek = {};
+  acc.counterByWeek[key] = (acc.counterByWeek[key] || 0) + Math.abs(recup);
+}
+
+function weeksWithCounterPay(days, counterByWeek, settings) {
+  return hours.recapWeeksFromDays(days, settings).map((week) => {
+    const key = `${week.year}-W${String(week.weekNumber).padStart(2, '0')}`;
+    const counterHours = counterByWeek?.[key] || 0;
+    if (!counterHours) return week;
+    const paidHours = hours.hoursFromMinutes(
+      hours.minutesFromHours(week.paidHours) + hours.minutesFromHours(counterHours)
+    );
+    const overtime = hours.overtimeFromPaid(paidHours, settings);
+    return {
+      ...week,
+      paidHours,
+      counterHours: hours.hoursFromMinutes(hours.minutesFromHours(counterHours)),
+      ot25: overtime.ot25,
+      ot50: overtime.ot50
+    };
+  });
 }
 
 async function recupEntriesMap(weekNumber, year, employeeIds) {
@@ -2434,6 +2470,7 @@ const getMonthRecap = async (req, res) => {
           acc.holidayHours += day.holidayHours || 0;
         });
         applyRecupToMonth(acc, row, prefix);
+        recordCounterHours(acc, row, prefix);
       });
     });
     const activeEmployees = await Employee.find({ isActive: { $ne: false } }).select('_id').lean();
@@ -2443,6 +2480,8 @@ const getMonthRecap = async (req, res) => {
       .filter((item) => activeIds.has(String(item.employeeId)))
       .map((item) => {
         const overtime = hours.overtimeFromPaid(item.paidHours, settings);
+        const counterByWeek = item.counterByWeek || {};
+        delete item.counterByWeek;
         item.days.sort((a, b) => String(a.date).localeCompare(String(b.date)));
         return {
           ...item,
@@ -2450,7 +2489,7 @@ const getMonthRecap = async (req, res) => {
           nightHours: Math.round(item.nightHours * 100) / 100,
           ot25: overtime.ot25,
           ot50: overtime.ot50,
-          weeks: hours.recapWeeksFromDays(item.days, settings)
+          weeks: weeksWithCounterPay(item.days, counterByWeek, settings)
         };
       })
       .sort((a, b) => String(a.employeeName || '').localeCompare(String(b.employeeName || ''), 'fr'));
