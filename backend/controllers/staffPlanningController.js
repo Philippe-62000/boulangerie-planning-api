@@ -2436,8 +2436,11 @@ const getMonthRecap = async (req, res) => {
         applyRecupToMonth(acc, row, prefix);
       });
     });
+    const activeEmployees = await Employee.find({ isActive: { $ne: false } }).select('_id').lean();
+    const activeIds = new Set(activeEmployees.map((employee) => String(employee._id)));
     const settings = settingsPlain(await StaffPlanningSettings.getSingleton());
     const employees = Array.from(byEmployee.values())
+      .filter((item) => activeIds.has(String(item.employeeId)))
       .map((item) => {
         const overtime = hours.overtimeFromPaid(item.paidHours, settings);
         item.days.sort((a, b) => String(a.date).localeCompare(String(b.date)));
