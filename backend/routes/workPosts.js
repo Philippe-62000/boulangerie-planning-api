@@ -5,6 +5,7 @@ const controller = require('../controllers/workPostController');
 const catalog = require('../controllers/workPostCatalogController');
 const missions = require('../controllers/workMissionController');
 const logs = require('../controllers/workLogController');
+const tariffs = require('../controllers/workPostTariffController');
 
 router.use(authenticateEmployee);
 
@@ -20,6 +21,9 @@ router.get('/work-logs', logs.list);
 router.post('/work-logs', logs.create);
 router.patch('/work-logs/:id', logs.update);
 router.delete('/work-logs/:id', logs.remove);
+
+router.get('/tariffs', tariffs.getNote);
+router.put('/tariffs', tariffs.saveNote);
 
 router.get('/today', controller.getToday);
 router.put('/today', controller.saveToday);
