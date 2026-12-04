@@ -2087,6 +2087,7 @@ const getMonthCounters = async (req, res) => {
     const weeks = await StaffWeekPlanning.find({
       year: { $in: [year, year - 1, year + 1] }
     }).lean();
+    const settings = settingsPlain(await StaffPlanningSettings.getSingleton());
     const byEmployee = new Map();
     weeks.forEach((week) => {
       (payrollRows(week) || []).forEach((row) => {
@@ -2102,14 +2103,15 @@ const getMonthCounters = async (req, res) => {
             cpHours: 0,
             absenceHours: 0,
             holidayHours: 0,
-            ot25: 0,
-            ot50: 0
+            ot25Minutes: 0,
+            ot50Minutes: 0
           });
         }
         const acc = byEmployee.get(key);
+        let weekPaid = 0;
         (row.days || []).forEach((day) => {
           if (!day.date || !day.date.startsWith(prefix)) return;
-          acc.paidHours += day.paidHours || 0;
+          weekPaid += day.paidHours || 0;
           acc.nightHours += day.nightHours || 0;
           acc.sickDays += day.sickDays || 0;
           acc.sickHours += day.sickHours || 0;
@@ -2117,18 +2119,29 @@ const getMonthCounters = async (req, res) => {
           acc.absenceHours += day.absenceHours || 0;
           acc.holidayHours += day.holidayHours || 0;
         });
-        applyRecupToMonth(acc, row, prefix);
+        const monday = (row.days || []).find((day) => day.day === 'Lundi')?.date;
+        if (monday && String(monday).startsWith(prefix)) {
+          weekPaid -= Number(row.recupHours) || 0;
+        }
+        acc.paidHours += weekPaid;
+        const overtime = hours.overtimeFromPaid(weekPaid, settings);
+        acc.ot25Minutes += hours.minutesFromHours(overtime.ot25);
+        acc.ot50Minutes += hours.minutesFromHours(overtime.ot50);
       });
     });
-    const settings = settingsPlain(await StaffPlanningSettings.getSingleton());
     const counters = Array.from(byEmployee.values()).map((item) => {
-      const overtime = hours.overtimeFromPaid(item.paidHours, settings);
+      const ot25Minutes = item.ot25Minutes || 0;
+      const ot50Minutes = item.ot50Minutes || 0;
+      delete item.ot25Minutes;
+      delete item.ot50Minutes;
+      delete item.ot25;
+      delete item.ot50;
       return {
         ...item,
         paidHours: Math.round(item.paidHours * 100) / 100,
         nightHours: Math.round(item.nightHours * 100) / 100,
-        ot25: overtime.ot25,
-        ot50: overtime.ot50
+        ot25: hours.hoursFromMinutes(ot25Minutes),
+        ot50: hours.hoursFromMinutes(ot50Minutes)
       };
     });
     res.json({ success: true, year, month, counters });
@@ -2493,20 +2506,26 @@ const getMonthRecap = async (req, res) => {
     const employees = Array.from(byEmployee.values())
       .filter((item) => activeIds.has(String(item.employeeId)))
       .map((item) => {
-        const overtime = hours.overtimeFromPaid(item.paidHours, settings);
         const recupByWeek = item.recupByWeek || {};
         const cpPayHours = item.cpPayHours || 0;
         delete item.recupByWeek;
         delete item.cpPayHours;
         item.days.sort((a, b) => String(a.date).localeCompare(String(b.date)));
+        const weeks = weeksWithCounterPay(item.days, recupByWeek, settings, item.contractedHours);
+        const ot25 = hours.hoursFromMinutes(
+          weeks.reduce((sum, week) => sum + hours.minutesFromHours(week.ot25), 0)
+        );
+        const ot50 = hours.hoursFromMinutes(
+          weeks.reduce((sum, week) => sum + hours.minutesFromHours(week.ot50), 0)
+        );
         return {
           ...item,
           paidHours: Math.round((item.paidHours + cpPayHours) * 100) / 100,
           premiumHours: Math.round((item.premiumHours || 0) * 100) / 100,
           nightHours: Math.round(item.nightHours * 100) / 100,
-          ot25: overtime.ot25,
-          ot50: overtime.ot50,
-          weeks: weeksWithCounterPay(item.days, recupByWeek, settings, item.contractedHours)
+          ot25,
+          ot50,
+          weeks
         };
       })
       .sort((a, b) => String(a.employeeName || '').localeCompare(String(b.employeeName || ''), 'fr'));

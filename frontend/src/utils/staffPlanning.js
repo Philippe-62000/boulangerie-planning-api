@@ -825,9 +825,12 @@ export function buildMonthRecapPages({
     const expense = lookupRecapExpense(employee, expensesById, expensesByName);
     const premiumTotal = Number(employee.premiumHours) || 0;
     const premiumMeta = premiumTotal > 0 ? ` · Majoré ${formatHours(premiumTotal)}` : '';
+    const summedMinutes = (pick) => weeks.reduce((sum, week) => sum + minutesFromHours(pick(week)), 0);
+    const ot25Total = weeks.length ? summedMinutes((week) => week.ot25) / 60 : employee.ot25;
+    const ot50Total = weeks.length ? summedMinutes((week) => week.ot50) / 60 : employee.ot50;
     return `<section class="page">
       <h1>${employee.employeeName || ''}</h1>
-      <p class="recap-meta">${monthLabel} · Contrat ${formatHours(employee.contractedHours)} · Payé ${formatHours(employee.paidHours)}${premiumMeta} · Nuit ${formatHours(employee.nightHours)} · HS 25% ${formatHours(employee.ot25)} · HS 50% ${formatHours(employee.ot50)} · Maladie ${employee.sickDays || 0} j</p>
+      <p class="recap-meta">${monthLabel} · Contrat ${formatHours(employee.contractedHours)} · Payé ${formatHours(employee.paidHours)}${premiumMeta} · Nuit ${formatHours(employee.nightHours)} · HS 25% ${formatHours(ot25Total)} · HS 50% ${formatHours(ot50Total)} · Maladie ${employee.sickDays || 0} j</p>
       ${weekTable}
       <h2>Détail par jour</h2>
       <table>
