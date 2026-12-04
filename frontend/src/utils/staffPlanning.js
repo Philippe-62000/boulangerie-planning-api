@@ -590,7 +590,19 @@ export function flattenGroupedPlanningRows(groups = []) {
   });
 }
 
-export function recapWeeksFromDays(days = [], settings) {
+function recapDayCpHours(day, contractedHours) {
+  if (String(day?.code || '').trim().toUpperCase() !== 'CP') return 0;
+  const stored = Number(day?.cpHours) || 0;
+  return stored > 0 ? stored : cpHoursForContract(contractedHours);
+}
+
+function recapDayPremiumHours(day) {
+  const paid = Number(day?.paidHours) || 0;
+  if (paid <= 0) return 0;
+  return day.day === 'Dimanche' || day.isHoliday || Number(day.holidayHours) > 0 ? paid : 0;
+}
+
+export function recapWeeksFromDays(days = [], settings, contractedHours) {
   const map = new Map();
   (days || []).forEach((day) => {
     if (!day?.date) return;
@@ -605,6 +617,8 @@ export function recapWeeksFromDays(days = [], settings) {
         startDate: day.date,
         endDate: day.date,
         paidHours: 0,
+        cpHours: 0,
+        premiumHours: 0,
         nightHours: 0,
         sickDays: 0
       });
@@ -613,6 +627,8 @@ export function recapWeeksFromDays(days = [], settings) {
     if (day.date < week.startDate) week.startDate = day.date;
     if (day.date > week.endDate) week.endDate = day.date;
     week.paidHours += Number(day.paidHours) || 0;
+    week.cpHours += recapDayCpHours(day, contractedHours);
+    week.premiumHours += recapDayPremiumHours(day);
     week.nightHours += Number(day.nightHours) || 0;
     week.sickDays += Number(day.sickDays) || 0;
   });
@@ -620,9 +636,13 @@ export function recapWeeksFromDays(days = [], settings) {
     .sort((a, b) => String(a.startDate).localeCompare(String(b.startDate)))
     .map((week) => {
       const overtime = overtimeFromPaid(week.paidHours, settings);
+      const worked = minutesFromHours(week.paidHours);
+      const cp = minutesFromHours(week.cpHours);
       return {
         ...week,
-        paidHours: minutesFromHours(week.paidHours) / 60,
+        paidHours: (worked + cp) / 60,
+        cpHours: cp / 60,
+        premiumHours: minutesFromHours(week.premiumHours) / 60,
         nightHours: minutesFromHours(week.nightHours) / 60,
         ot25: overtime.ot25,
         ot50: overtime.ot50
@@ -769,11 +789,13 @@ export function buildMonthRecapPages({
   const pages = (employees || []).map((employee) => {
     const dayRows = (employee.days || []).map((day) => {
       const label = (cellLabel(day) || '—').replace(/\n/g, '<br>');
-      return `<tr><td>${formatShortDate(day.date)} ${day.day || ''}</td><td>${label}</td><td>${formatHours(dayDisplayHours(day, employee.contractedHours) || day.paidHours)}</td></tr>`;
+      const shown = dayDisplayHours(day, employee.contractedHours) || day.paidHours;
+      const premiumMark = recapDayPremiumHours(day) > 0 ? ' majoré' : '';
+      return `<tr><td>${formatShortDate(day.date)} ${day.day || ''}</td><td>${label}</td><td>${formatHours(shown)}${premiumMark}</td></tr>`;
     }).join('');
     const weeks = (employee.weeks && employee.weeks.length)
       ? employee.weeks
-      : recapWeeksFromDays(employee.days, settings);
+      : recapWeeksFromDays(employee.days, settings, employee.contractedHours);
     const weekRows = weeks.map((week) => {
       const period = week.startDate === week.endDate
         ? formatShortDate(week.startDate)
@@ -786,6 +808,7 @@ export function buildMonthRecapPages({
         <td>S${week.weekNumber}</td>
         <td>${period}</td>
         <td>${paidLabel}</td>
+        <td>${formatHours(week.premiumHours)}</td>
         <td>${formatHours(week.nightHours)}</td>
         <td>${formatHours(week.ot25)}</td>
         <td>${formatHours(week.ot50)}</td>
@@ -795,14 +818,16 @@ export function buildMonthRecapPages({
     const weekTable = weeks.length
       ? `<h2>Récapitulatif par semaine</h2>
       <table class="week-recap">
-        <thead><tr><th>Semaine</th><th>Période</th><th>Payé</th><th>Nuit</th><th>HS 25%</th><th>HS 50%</th><th>Maladie</th></tr></thead>
+        <thead><tr><th>Semaine</th><th>Période</th><th>Payé</th><th>Majoré</th><th>Nuit</th><th>HS 25%</th><th>HS 50%</th><th>Maladie</th></tr></thead>
         <tbody>${weekRows}</tbody>
       </table>`
       : '';
     const expense = lookupRecapExpense(employee, expensesById, expensesByName);
+    const premiumTotal = Number(employee.premiumHours) || 0;
+    const premiumMeta = premiumTotal > 0 ? ` · Majoré ${formatHours(premiumTotal)}` : '';
     return `<section class="page">
       <h1>${employee.employeeName || ''}</h1>
-      <p class="recap-meta">${monthLabel} · Contrat ${formatHours(employee.contractedHours)} · Payé ${formatHours(employee.paidHours)} · Nuit ${formatHours(employee.nightHours)} · HS 25% ${formatHours(employee.ot25)} · HS 50% ${formatHours(employee.ot50)} · Maladie ${employee.sickDays || 0} j</p>
+      <p class="recap-meta">${monthLabel} · Contrat ${formatHours(employee.contractedHours)} · Payé ${formatHours(employee.paidHours)}${premiumMeta} · Nuit ${formatHours(employee.nightHours)} · HS 25% ${formatHours(employee.ot25)} · HS 50% ${formatHours(employee.ot50)} · Maladie ${employee.sickDays || 0} j</p>
       ${weekTable}
       <h2>Détail par jour</h2>
       <table>

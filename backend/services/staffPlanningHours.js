@@ -548,7 +548,20 @@ function overtimeFromPaid(paidHours, settings) {
   };
 }
 
-function recapWeeksFromDays(days, settings) {
+function dayCpHours(day, contractedHours) {
+  if (normalizedCode(day?.code) !== 'CP') return 0;
+  const stored = Number(day?.cpHours) || 0;
+  return stored > 0 ? stored : cpHoursForContract(contractedHours);
+}
+
+function dayPremiumHours(day) {
+  const paid = Number(day?.paidHours) || 0;
+  if (paid <= 0) return 0;
+  if (day.day === 'Dimanche' || day.isHoliday || Number(day.holidayHours) > 0) return paid;
+  return 0;
+}
+
+function recapWeeksFromDays(days, settings, contractedHours) {
   const map = new Map();
   (days || []).forEach((day) => {
     if (!day?.date) return;
@@ -563,6 +576,8 @@ function recapWeeksFromDays(days, settings) {
         startDate: day.date,
         endDate: day.date,
         paidHours: 0,
+        cpHours: 0,
+        premiumHours: 0,
         nightHours: 0,
         sickDays: 0
       });
@@ -571,6 +586,8 @@ function recapWeeksFromDays(days, settings) {
     if (day.date < week.startDate) week.startDate = day.date;
     if (day.date > week.endDate) week.endDate = day.date;
     week.paidHours += Number(day.paidHours) || 0;
+    week.cpHours += dayCpHours(day, contractedHours);
+    week.premiumHours += dayPremiumHours(day);
     week.nightHours += Number(day.nightHours) || 0;
     week.sickDays += Number(day.sickDays) || 0;
   });
@@ -581,6 +598,8 @@ function recapWeeksFromDays(days, settings) {
       return {
         ...week,
         paidHours: hoursFromMinutes(minutesFromHours(week.paidHours)),
+        cpHours: hoursFromMinutes(minutesFromHours(week.cpHours)),
+        premiumHours: hoursFromMinutes(minutesFromHours(week.premiumHours)),
         nightHours: hoursFromMinutes(minutesFromHours(week.nightHours)),
         ot25: overtime.ot25,
         ot50: overtime.ot50
@@ -728,6 +747,8 @@ module.exports = {
   withHolidayHours,
   summarizeDays,
   overtimeFromPaid,
+  dayCpHours,
+  dayPremiumHours,
   recapWeeksFromDays,
   defaultSettings,
   defaultWords

@@ -552,15 +552,18 @@ function recordRecupByWeek(acc, row, prefix) {
   acc.recupByWeek[key] = (acc.recupByWeek[key] || 0) + recup;
 }
 
-function weeksWithCounterPay(days, recupByWeek, settings) {
-  return hours.recapWeeksFromDays(days, settings).map((week) => {
+function weeksWithCounterPay(days, recupByWeek, settings, contractedHours) {
+  return hours.recapWeeksFromDays(days, settings, contractedHours).map((week) => {
     const key = `${week.year}-W${String(week.weekNumber).padStart(2, '0')}`;
     const recup = recupByWeek?.[key] || 0;
-    if (!recup) return week;
-    const paidHours = hours.hoursFromMinutes(
+    const worked = hours.hoursFromMinutes(
       hours.minutesFromHours(week.paidHours) - hours.minutesFromHours(recup)
     );
-    const overtime = hours.overtimeFromPaid(paidHours, settings);
+    const paidHours = hours.hoursFromMinutes(
+      hours.minutesFromHours(worked) + hours.minutesFromHours(week.cpHours)
+    );
+    if (!recup && !(Number(week.cpHours) > 0)) return { ...week, paidHours };
+    const overtime = hours.overtimeFromPaid(worked, settings);
     const fromCounter = recup < 0 ? Math.abs(recup) : 0;
     return {
       ...week,
@@ -2447,6 +2450,8 @@ const getMonthRecap = async (req, res) => {
             sickDays: 0,
             sickHours: 0,
             cpHours: 0,
+            cpPayHours: 0,
+            premiumHours: 0,
             absenceHours: 0,
             holidayHours: 0
           });
@@ -2454,6 +2459,7 @@ const getMonthRecap = async (req, res) => {
         const acc = byEmployee.get(key);
         (row.days || []).forEach((day) => {
           if (!day.date || !day.date.startsWith(prefix)) return;
+          const cpPay = hours.dayCpHours(day, acc.contractedHours);
           acc.days.push({
             date: day.date,
             day: day.day,
@@ -2461,9 +2467,14 @@ const getMonthRecap = async (req, res) => {
             code: day.code,
             shifts: day.shifts || [],
             paidHours: day.paidHours || 0,
+            cpHours: cpPay,
+            isHoliday: !!day.isHoliday,
+            holidayHours: day.holidayHours || 0,
             nightHours: day.nightHours || 0,
             sickDays: day.sickDays || 0
           });
+          acc.cpPayHours += cpPay;
+          acc.premiumHours += hours.dayPremiumHours(day);
           acc.paidHours += day.paidHours || 0;
           acc.nightHours += day.nightHours || 0;
           acc.sickDays += day.sickDays || 0;
@@ -2484,15 +2495,18 @@ const getMonthRecap = async (req, res) => {
       .map((item) => {
         const overtime = hours.overtimeFromPaid(item.paidHours, settings);
         const recupByWeek = item.recupByWeek || {};
+        const cpPayHours = item.cpPayHours || 0;
         delete item.recupByWeek;
+        delete item.cpPayHours;
         item.days.sort((a, b) => String(a.date).localeCompare(String(b.date)));
         return {
           ...item,
-          paidHours: Math.round(item.paidHours * 100) / 100,
+          paidHours: Math.round((item.paidHours + cpPayHours) * 100) / 100,
+          premiumHours: Math.round((item.premiumHours || 0) * 100) / 100,
           nightHours: Math.round(item.nightHours * 100) / 100,
           ot25: overtime.ot25,
           ot50: overtime.ot50,
-          weeks: weeksWithCounterPay(item.days, recupByWeek, settings)
+          weeks: weeksWithCounterPay(item.days, recupByWeek, settings, item.contractedHours)
         };
       })
       .sort((a, b) => String(a.employeeName || '').localeCompare(String(b.employeeName || ''), 'fr'));

@@ -234,4 +234,39 @@ assert.strictEqual(
   '9h en volume doit alerter pour un mineur'
 );
 
+const cpWeekDays = ['Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi', 'Dimanche'].map((day, index) => ({
+  day,
+  date: `2026-11-${23 + index}`,
+  kind: 'code',
+  code: day === 'Dimanche' ? 'REPOS' : 'CP',
+  paidHours: 0,
+  cpHours: day === 'Dimanche' ? 0 : hours.cpHoursForContract(35)
+}));
+const cpWeeks = hours.recapWeeksFromDays(cpWeekDays, settings, 35);
+assert.strictEqual(cpWeeks.length, 1);
+assert.strictEqual(hours.formatHours(cpWeeks[0].cpHours), '35h');
+assert.strictEqual(cpWeeks[0].paidHours, 0);
+assert.strictEqual(cpWeeks[0].premiumHours, 0);
+assert.strictEqual(cpWeeks[0].ot25, 0);
+
+const sundayWorked = hours.computeDay(
+  { kind: 'shifts', shifts: [{ startTime: '08:00', endTime: '12:00' }] },
+  { day: 'Dimanche', date: '2026-11-29' },
+  settings,
+  35
+);
+const holidayWorked = hours.withHolidayHours([
+  hours.computeDay(
+    { kind: 'shifts', shifts: [{ startTime: '09:00', endTime: '13:00' }] },
+    { day: 'Mercredi', date: '2026-11-11' },
+    settings,
+    35
+  )
+], ['2026-11-11'])[0];
+assert.strictEqual(hours.formatHours(hours.dayPremiumHours(sundayWorked)), '4h');
+assert.strictEqual(hours.formatHours(hours.dayPremiumHours(holidayWorked)), '4h');
+const premiumWeek = hours.recapWeeksFromDays([sundayWorked, holidayWorked], settings, 35);
+assert.strictEqual(hours.formatHours(premiumWeek[0].premiumHours), '4h');
+assert.strictEqual(hours.formatHours(premiumWeek[0].paidHours), '4h');
+
 console.log('staff planning hours tests OK');
