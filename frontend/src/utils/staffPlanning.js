@@ -547,6 +547,7 @@ export function clockToMinutes(value) {
 
 export function isCfaDay(day) {
   if (!day) return false;
+  if (day.trainingKind === 'insitu') return false;
   if (day.isCfa) return true;
   return String(day.code || '').trim().toUpperCase().startsWith('CFA');
 }

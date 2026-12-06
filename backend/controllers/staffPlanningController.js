@@ -10,7 +10,7 @@ const emailService = require('../services/emailService');
 const hours = require('../services/staffPlanningHours');
 const frenchHolidays = require('../utils/frenchPublicHolidays');
 const { findEmployeeByPersonName } = require('../utils/personName');
-const { cfaDatesByEmployee, trainingKindByEmployee } = require('../utils/apprenticeCfaDates');
+const { trainingDatesByEmployee, trainingKindByEmployee } = require('../utils/apprenticeCfaDates');
 const { sanitizePlanningNote } = require('../utils/staffPlanningNote');
 
 function settingsPlain(doc) {
@@ -362,7 +362,7 @@ async function copyRowsPreserveCfa({ source, dest, employeeIds, settings, actor 
   captureForecastOriginIfNeeded(dest, actor);
   const destDates = hours.weekDates(dest.weekNumber, dest.year);
   const holidayDates = holidayDatesOf(dest);
-  const cfaMap = await cfaDatesByEmployee(destDates);
+  const cfaMap = await trainingDatesByEmployee(destDates);
   const selected = new Set((employeeIds || []).map(String));
   const sourceById = new Map((source.rows || []).map((row) => [String(row.employeeId), row]));
   let copiedDays = 0;
@@ -901,7 +901,7 @@ async function overlayCfaDays(weekObj) {
         return {
           ...day,
           trainingKind,
-          isCfa: away || hours.isCfaCode(day.code)
+          isCfa: trainingKind === 'insitu' ? false : (away || hours.isCfaCode(day.code))
         };
       })
     };
@@ -1138,7 +1138,7 @@ async function syncWeekRows(weekDoc, settings) {
   applyOfficialHolidays(weekDoc, dates, holidayDates);
   const holidayList = Array.from(holidayDates);
   const employees = await Employee.find(planningEmployeeFilter()).sort({ name: 1 }).lean();
-  const cfaMap = await cfaDatesByEmployee(dates);
+  const cfaMap = await trainingDatesByEmployee(dates);
   const adjacentWeeks = await loadAdjacentWeeks(weekDoc.weekNumber, weekDoc.year);
   const restMaps = adjacentMapsFromWeeks(adjacentWeeks.previousWeek, adjacentWeeks.nextWeek, false);
   const byId = new Map((weekDoc.rows || []).map((row) => [String(row.employeeId), row]));
@@ -1644,7 +1644,7 @@ const updateCell = async (req, res) => {
     if (!useActual && isIsoDayFinished(dayMeta.date, lock.today) && !applyToWeek) {
       return res.status(403).json({ success: false, error: 'Ce jour est terminé et n\'est plus modifiable. Utilisez le planning réel.' });
     }
-    const cfaMap = await cfaDatesByEmployee(dates);
+    const cfaMap = await trainingDatesByEmployee(dates);
     const adjacentWeeks = await loadAdjacentWeeks(weekNumber, year);
     const restMaps = adjacentMapsFromWeeks(adjacentWeeks.previousWeek, adjacentWeeks.nextWeek, useActual);
     const cfaDates = cfaMap.get(String(employeeId));
@@ -2000,7 +2000,7 @@ const swapWeekRows = async (req, res) => {
     const holidayDates = holidayDatesOf(week);
     const adjacentWeeks = await loadAdjacentWeeks(weekNumber, year);
     const restMaps = adjacentMapsFromWeeks(adjacentWeeks.previousWeek, adjacentWeeks.nextWeek, useActual);
-    const cfaMap = await cfaDatesByEmployee(dates);
+    const cfaMap = await trainingDatesByEmployee(dates);
     const plainA = toPlain(sourceRows[indexA]);
     const plainB = toPlain(sourceRows[indexB]);
     const cfaA = cfaMap.get(String(plainA.employeeId));

@@ -18,6 +18,13 @@ assert.strictEqual(isShopStaffedDay({ kind: 'code', code: 'CFA8', paidHours: 8 }
 assert.strictEqual(isShopStaffedDay({ kind: 'code', code: 'CP', paidHours: 0, cpHours: 5.83 }), false);
 assert.strictEqual(isShopStaffedDay({ kind: 'empty', paidHours: 0 }), false);
 assert.strictEqual(isCfaDay({ kind: 'code', code: 'CFA8', paidHours: 8 }), true);
+assert.strictEqual(isCfaDay({ kind: 'code', code: 'CFA8', trainingKind: 'insitu', paidHours: 8 }), false);
+assert.strictEqual(isShopStaffedDay({
+  kind: 'shifts',
+  trainingKind: 'insitu',
+  paidHours: 8,
+  shifts: [{ startTime: '08:00', endTime: '16:00' }]
+}), true);
 assert.strictEqual(isShopStaffedDay({ kind: 'hours', code: 'CFA8', paidHours: 8 }), false);
 assert.strictEqual(isShopStaffedDay({
   kind: 'shifts',
@@ -115,6 +122,8 @@ assert.strictEqual(withCfa.days[0].openCount, 0);
 
 assert.strictEqual(cellLabel({ kind: 'code', code: 'CFA8', trainingKind: 'cfa' }), 'CFA8');
 assert.strictEqual(cellLabel({ kind: 'code', code: 'CFA8', trainingKind: 'examen', paidHours: 8 }), "Période d'examen");
+assert.strictEqual(cellLabel({ kind: 'code', code: 'CFA8', trainingKind: 'insitu', paidHours: 8 }), 'In Situ Learning');
+assert.strictEqual(cellLabel({ kind: 'code', code: 'CFA7', trainingKind: 'examen', paidHours: 7 }), "Période d'examen");
 assert.strictEqual(cellLabel({ kind: 'empty', trainingKind: 'insitu' }), 'In Situ Learning');
 assert.strictEqual(
   cellLabel({ kind: 'shifts', trainingKind: 'insitu', shifts: [{ startTime: '08:00', endTime: '12:00' }] }),

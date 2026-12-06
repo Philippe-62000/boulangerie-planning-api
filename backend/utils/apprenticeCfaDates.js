@@ -56,6 +56,20 @@ async function cfaDatesByEmployee(dates, siteKey = siteKeyFromEnv()) {
   return map;
 }
 
+/**
+ * Tous les jours du calendrier (CFA, In Situ, période d'examen).
+ * Ils prennent le même volume qu'un jour CFA (CFA7 si lun–ven sont tous en formation, sinon CFA8).
+ * In Situ reste en magasin pour le solveur : ce n'est pas le jeu « hors magasin ».
+ */
+async function trainingDatesByEmployee(dates, siteKey = siteKeyFromEnv()) {
+  const kinds = await trainingKindByEmployee(dates, siteKey);
+  const map = new Map();
+  kinds.forEach((byDate, employeeId) => {
+    if (byDate.size) map.set(employeeId, new Set(byDate.keys()));
+  });
+  return map;
+}
+
 function weekFormationForEmployee(cfaMap, employeeId, dates) {
   const set = cfaMap.get(String(employeeId));
   const formationDayIndexes = [];
@@ -73,6 +87,7 @@ module.exports = {
   AWAY_KINDS,
   siteKeyFromEnv,
   cfaDatesByEmployee,
+  trainingDatesByEmployee,
   trainingKindByEmployee,
   weekFormationForEmployee
 };
