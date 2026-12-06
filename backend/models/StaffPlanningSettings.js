@@ -21,7 +21,8 @@ const staffPlanningSettingsSchema = new mongoose.Schema({
   maxDayHours: { type: Number, default: 10, min: 1, max: 16 },
   minRestHours: { type: Number, default: 11, min: 0, max: 24 },
   maxSplitGapHours: { type: Number, default: 3, min: 0, max: 12 },
-  nightStart: { type: String, default: '21:00' },
+  nightStart: { type: String, default: '20:00' },
+  nightMigratedTo20: { type: Boolean, default: false },
   nightEnd: { type: String, default: '06:00' },
   ot25FromHour: { type: Number, default: 36, min: 1, max: 60 },
   ot25ToHour: { type: Number, default: 43, min: 1, max: 60 },
@@ -38,6 +39,11 @@ staffPlanningSettingsSchema.statics.getSingleton = async function getSingleton()
   let doc = await this.findOne({ key: 'default' });
   if (!doc) {
     doc = await this.create({ key: 'default', ...defaults });
+  }
+  if (doc.nightStart === '21:00' && doc.nightEnd === '06:00' && !doc.nightMigratedTo20) {
+    doc.nightStart = '20:00';
+    doc.nightMigratedTo20 = true;
+    await doc.save();
   }
   if (!Array.isArray(doc.words) || doc.words.length === 0) {
     doc.words = defaultWords();

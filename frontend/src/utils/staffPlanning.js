@@ -812,6 +812,116 @@ export function openPrintHtml(html) {
   return true;
 }
 
+function sheetClock(shift, key) {
+  return formatClockShort(shift?.[key] || '');
+}
+
+function sumSheetHours(weeks, pick) {
+  return (weeks || []).reduce((sum, week) => sum + minutesFromHours(pick(week)), 0) / 60;
+}
+
+function presenceWeekHtml(week, contractedHours) {
+  const rows = (week.days || []).map((day) => {
+    const first = (day.shifts || [])[0] || {};
+    const second = (day.shifts || [])[1] || {};
+    const code = day.kind === 'code' ? (day.code || '') : '';
+    const shown = dayDisplayHours(day, contractedHours);
+    return `<tr class="${day.inMonth ? '' : 'out'}">
+      <td>${day.day || ''}${day.inMonth ? '' : ' *'}</td>
+      <td>${formatShortDate(day.date)}</td>
+      <td>${sheetClock(first, 'startTime')}</td>
+      <td>${sheetClock(first, 'endTime')}</td>
+      <td>${sheetClock(second, 'startTime')}</td>
+      <td>${sheetClock(second, 'endTime')}</td>
+      <td>${code}</td>
+      <td>${formatHours(shown)}</td>
+    </tr>`;
+  }).join('');
+  const counterParts = [];
+  if (Number(week.counterTaken) > 0) counterParts.push(`pris ${formatHours(week.counterTaken)}`);
+  if (Number(week.counterAdded) > 0) counterParts.push(`mis ${formatHours(week.counterAdded)}`);
+  const counterLabel = counterParts.length ? counterParts.join(', ') : '0h';
+  const absenceLabel = week.mondayInMonth ? formatHours(week.absenceHours) : '—';
+  return `<h2>Semaine ${week.weekNumber}</h2>
+    <table class="sheet">
+      <thead><tr><th>Jour</th><th>Date</th><th>Début 1</th><th>Fin 1</th><th>Début 2</th><th>Fin 2</th><th>Code</th><th>Heures</th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table>
+    <p class="week-sum">Réalisé ${formatHours(week.realisedHours)} · Compteur ${counterLabel} · Payé ${formatHours(week.paidHours)} · Absences ${absenceLabel} · Nuit ${formatHours(week.nightHours)} · Dimanche ${formatHours(week.sundayHours)} · J. férié ${formatHours(week.holidayHours)} · HS 25% ${formatHours(week.ot25)} · HS 50% ${formatHours(week.ot50)}</p>`;
+}
+
+function presenceSheetHtml(employee) {
+  const weeks = employee.sheetWeeks || [];
+  const realised = sumSheetHours(weeks, (week) => week.realisedHours);
+  const taken = sumSheetHours(weeks, (week) => week.counterTaken);
+  const added = sumSheetHours(weeks, (week) => week.counterAdded);
+  const paid = sumSheetHours(weeks, (week) => week.paidHours);
+  const sunday = sumSheetHours(weeks, (week) => week.sundayHours);
+  const holiday = sumSheetHours(weeks, (week) => week.holidayHours);
+  const night = sumSheetHours(weeks, (week) => week.nightHours);
+  const ot25 = sumSheetHours(weeks, (week) => week.ot25);
+  const ot50 = sumSheetHours(weeks, (week) => week.ot50);
+  const absences = sumSheetHours(weeks, (week) => week.absenceHours);
+  const sickDays = weeks.reduce((sum, week) => sum + (Number(week.sickDays) || 0), 0);
+  const blocks = weeks.map((week) => presenceWeekHtml(week, employee.contractedHours)).join('');
+  return {
+    meta: `Contrat ${formatHours(employee.contractedHours)} · Réalisé ${formatHours(realised)} · Mis au compteur ${formatHours(added)} · Pris du compteur ${formatHours(taken)} · Payé ${formatHours(paid)} · Dimanche ${formatHours(sunday)} · J. férié ${formatHours(holiday)} · Nuit ${formatHours(night)} · HS 25% ${formatHours(ot25)} · HS 50% ${formatHours(ot50)} · Absences ${formatHours(absences)} · Maladie ${sickDays} j`,
+    body: blocks || '<p>Aucune heure ce mois</p>'
+  };
+}
+
+function legacyRecapHtml(employee, settings) {
+  const dayRows = (employee.days || []).map((day) => {
+    const label = (cellLabel(day) || '—').replace(/\n/g, '<br>');
+    const shown = dayDisplayHours(day, employee.contractedHours) || day.paidHours;
+    const premiumMark = recapDayPremiumHours(day) > 0 ? ' majoré' : '';
+    return `<tr><td>${formatShortDate(day.date)} ${day.day || ''}</td><td>${label}</td><td>${formatHours(shown)}${premiumMark}</td></tr>`;
+  }).join('');
+  const weeks = (employee.weeks && employee.weeks.length)
+    ? employee.weeks
+    : recapWeeksFromDays(employee.days, settings, employee.contractedHours);
+  const weekRows = weeks.map((week) => {
+    const period = week.startDate === week.endDate
+      ? formatShortDate(week.startDate)
+      : `${formatShortDate(week.startDate)} – ${formatShortDate(week.endDate)}`;
+    const counterHours = Number(week.counterHours) || 0;
+    const paidLabel = counterHours > 0
+      ? `${formatHours(week.paidHours)} (dont ${formatHours(counterHours)} de compteur)`
+      : formatHours(week.paidHours);
+    return `<tr>
+      <td>S${week.weekNumber}</td>
+      <td>${period}</td>
+      <td>${paidLabel}</td>
+      <td>${formatHours(week.premiumHours)}</td>
+      <td>${formatHours(week.nightHours)}</td>
+      <td>${formatHours(week.ot25)}</td>
+      <td>${formatHours(week.ot50)}</td>
+      <td>${week.sickDays || 0} j</td>
+    </tr>`;
+  }).join('');
+  const weekTable = weeks.length
+    ? `<h2>Récapitulatif par semaine</h2>
+    <table class="week-recap">
+      <thead><tr><th>Semaine</th><th>Période</th><th>Payé</th><th>Majoré</th><th>Nuit</th><th>HS 25%</th><th>HS 50%</th><th>Maladie</th></tr></thead>
+      <tbody>${weekRows}</tbody>
+    </table>`
+    : '';
+  const premiumTotal = Number(employee.premiumHours) || 0;
+  const premiumMeta = premiumTotal > 0 ? ` · Majoré ${formatHours(premiumTotal)}` : '';
+  const summedMinutes = (pick) => weeks.reduce((sum, week) => sum + minutesFromHours(pick(week)), 0);
+  const ot25Total = weeks.length ? summedMinutes((week) => week.ot25) / 60 : employee.ot25;
+  const ot50Total = weeks.length ? summedMinutes((week) => week.ot50) / 60 : employee.ot50;
+  return {
+    meta: `Contrat ${formatHours(employee.contractedHours)} · Payé ${formatHours(employee.paidHours)}${premiumMeta} · Nuit ${formatHours(employee.nightHours)} · HS 25% ${formatHours(ot25Total)} · HS 50% ${formatHours(ot50Total)} · Maladie ${employee.sickDays || 0} j`,
+    body: `${weekTable}
+      <h2>Détail par jour</h2>
+      <table>
+        <thead><tr><th>Jour</th><th>Horaire</th><th>Heures</th></tr></thead>
+        <tbody>${dayRows || '<tr><td colspan="3">Aucune heure ce mois</td></tr>'}</tbody>
+      </table>`
+  };
+}
+
 export function buildMonthRecapPages({
   monthLabel,
   year,
@@ -822,56 +932,18 @@ export function buildMonthRecapPages({
   expensesByName = {}
 }) {
   const pages = (employees || []).map((employee) => {
-    const dayRows = (employee.days || []).map((day) => {
-      const label = (cellLabel(day) || '—').replace(/\n/g, '<br>');
-      const shown = dayDisplayHours(day, employee.contractedHours) || day.paidHours;
-      const premiumMark = recapDayPremiumHours(day) > 0 ? ' majoré' : '';
-      return `<tr><td>${formatShortDate(day.date)} ${day.day || ''}</td><td>${label}</td><td>${formatHours(shown)}${premiumMark}</td></tr>`;
-    }).join('');
-    const weeks = (employee.weeks && employee.weeks.length)
-      ? employee.weeks
-      : recapWeeksFromDays(employee.days, settings, employee.contractedHours);
-    const weekRows = weeks.map((week) => {
-      const period = week.startDate === week.endDate
-        ? formatShortDate(week.startDate)
-        : `${formatShortDate(week.startDate)} – ${formatShortDate(week.endDate)}`;
-      const counterHours = Number(week.counterHours) || 0;
-      const paidLabel = counterHours > 0
-        ? `${formatHours(week.paidHours)} (dont ${formatHours(counterHours)} de compteur)`
-        : formatHours(week.paidHours);
-      return `<tr>
-        <td>S${week.weekNumber}</td>
-        <td>${period}</td>
-        <td>${paidLabel}</td>
-        <td>${formatHours(week.premiumHours)}</td>
-        <td>${formatHours(week.nightHours)}</td>
-        <td>${formatHours(week.ot25)}</td>
-        <td>${formatHours(week.ot50)}</td>
-        <td>${week.sickDays || 0} j</td>
-      </tr>`;
-    }).join('');
-    const weekTable = weeks.length
-      ? `<h2>Récapitulatif par semaine</h2>
-      <table class="week-recap">
-        <thead><tr><th>Semaine</th><th>Période</th><th>Payé</th><th>Majoré</th><th>Nuit</th><th>HS 25%</th><th>HS 50%</th><th>Maladie</th></tr></thead>
-        <tbody>${weekRows}</tbody>
-      </table>`
-      : '';
+    const sheet = (employee.sheetWeeks || []).length
+      ? presenceSheetHtml(employee)
+      : legacyRecapHtml(employee, settings);
     const expense = lookupRecapExpense(employee, expensesById, expensesByName);
-    const premiumTotal = Number(employee.premiumHours) || 0;
-    const premiumMeta = premiumTotal > 0 ? ` · Majoré ${formatHours(premiumTotal)}` : '';
-    const summedMinutes = (pick) => weeks.reduce((sum, week) => sum + minutesFromHours(pick(week)), 0);
-    const ot25Total = weeks.length ? summedMinutes((week) => week.ot25) / 60 : employee.ot25;
-    const ot50Total = weeks.length ? summedMinutes((week) => week.ot50) / 60 : employee.ot50;
     return `<section class="page">
       <h1>${employee.employeeName || ''}</h1>
-      <p class="recap-meta">${monthLabel} · Contrat ${formatHours(employee.contractedHours)} · Payé ${formatHours(employee.paidHours)}${premiumMeta} · Nuit ${formatHours(employee.nightHours)} · HS 25% ${formatHours(ot25Total)} · HS 50% ${formatHours(ot50Total)} · Maladie ${employee.sickDays || 0} j</p>
-      ${weekTable}
-      <h2>Détail par jour</h2>
-      <table>
-        <thead><tr><th>Jour</th><th>Horaire</th><th>Heures</th></tr></thead>
-        <tbody>${dayRows || '<tr><td colspan="3">Aucune heure ce mois</td></tr>'}</tbody>
-      </table>
+      <p class="recap-meta">${monthLabel} · ${sheet.meta}</p>
+      ${sheet.body}
+      <div class="signs">
+        <div><div>Signature du salarié</div><div class="sign-box"></div></div>
+        <div><div>Visa du responsable</div><div class="sign-box"></div></div>
+      </div>
       ${buildExpenseLineHtml(expense)}
     </section>`;
   }).join('');
@@ -879,16 +951,21 @@ export function buildMonthRecapPages({
   .month-recap-print .page { page-break-after: always; display: flex; flex-direction: column; min-height: 258mm; }
   .month-recap-print .page:last-child { page-break-after: auto; }
   .month-recap-print h1 { font-size: 18px; margin: 0 0 8px; }
-  .month-recap-print h2 { font-size: 14px; margin: 14px 0 8px; }
-  .month-recap-print .recap-meta { font-size: 16px; font-weight: 700; line-height: 1.35; margin: 0 0 12px; }
-  .month-recap-print p { font-size: 12px; margin: 0 0 10px; }
-  .month-recap-print table { width: 100%; border-collapse: collapse; font-size: 12px; }
-  .month-recap-print th, .month-recap-print td { border: 1px solid #333; padding: 5px 6px; }
+  .month-recap-print h2 { font-size: 13px; margin: 10px 0 4px; }
+  .month-recap-print .recap-meta { font-size: 12px; font-weight: 700; line-height: 1.4; margin: 0 0 8px; }
+  .month-recap-print .hint, .month-recap-print .legend { font-size: 11px; margin: 0 0 8px; }
+  .month-recap-print p { font-size: 11px; margin: 0 0 8px; }
+  .month-recap-print table { width: 100%; border-collapse: collapse; font-size: 11px; }
+  .month-recap-print th, .month-recap-print td { border: 1px solid #333; padding: 2px 4px; text-align: center; }
   .month-recap-print th { background: #f0f0f0; }
+  .month-recap-print tr.out td { color: #777; background: #f4f4f4; }
+  .month-recap-print .week-sum { margin: 3px 0 8px; }
   .month-recap-print .week-recap { margin-bottom: 4px; }
-  .month-recap-print .expense-line { margin-top: auto; padding-top: 16px; page-break-inside: avoid; }
+  .month-recap-print .signs { display: flex; gap: 32px; margin-top: 14px; page-break-inside: avoid; }
+  .month-recap-print .sign-box { width: 220px; height: 42px; border-bottom: 1px solid #333; margin-top: 6px; }
+  .month-recap-print .expense-line { margin-top: auto; padding-top: 12px; page-break-inside: avoid; }
   .month-recap-print .expense-line h2 { margin-top: 0; }
-  .month-recap-print .recap-title { page-break-before: always; font-size: 22px; margin: 0 0 16px; }`;
+  .month-recap-print .recap-title { page-break-before: always; font-size: 22px; margin: 0 0 8px; }`;
   return { monthLabel, year, month, pages, styles };
 }
 
@@ -905,8 +982,10 @@ export function buildMonthRecapHtml(data) {
 
 export function buildMonthRecapPrintFragment(data) {
   const { monthLabel, pages, styles } = buildMonthRecapPages(data);
+  const nightStart = formatClockShort(data?.nightStart || '20:00');
+  const nightEnd = formatClockShort(data?.nightEnd || '06:00');
   return {
     styles,
-    html: `<div class="month-recap-print"><h2 class="recap-title">Récapitulatif mensuel des horaires — ${monthLabel || ''}</h2>${pages}</div>`
+    html: `<div class="month-recap-print"><h2 class="recap-title">Feuille de présence — ${monthLabel || ''}</h2><p class="hint">Les jours marqués * sont hors du mois : ils sont affichés pour lire la semaine, et ne comptent pas dans les totaux. Les absences et les heures supplémentaires d’une semaine sont rattachées au mois du lundi. Nuit comptée de ${nightStart} à ${nightEnd}. Un dimanche férié est compté en dimanche.</p><p class="legend">Codes : REPOS repos · CFA, CFA7, CFA8 formation · CP congé payé · MAL maladie · ABS absence</p>${pages}</div>`
   };
 }

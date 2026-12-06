@@ -198,11 +198,33 @@
   box-shadow: var(--shadow-sm);
 }
 
+.planning-cell {
+  text-align: center;
+  vertical-align: middle;
+}
+
 .planning-visibility-cell {
+  display: block;
+  width: 100%;
+  border: none;
+  font: inherit;
   cursor: pointer;
   user-select: none;
   font-weight: 700;
   text-align: center;
+  white-space: nowrap;
+  padding: 6px 4px;
+}
+
+.long-sick-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  margin-top: 6px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
   white-space: nowrap;
 }
 

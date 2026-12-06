@@ -153,6 +153,16 @@ function normalizeShifts(shifts) {
     .slice(0, 2);
 }
 
+function dayNightHours(day, settings) {
+  if (!day || day.kind !== 'shifts') return 0;
+  const nightStart = settings?.nightStart || '20:00';
+  const nightEnd = settings?.nightEnd || '06:00';
+  const minutes = normalizeShifts(day.shifts).reduce((sum, shift) => (
+    sum + minutesInNight(shift.startTime, shift.endTime, nightStart, nightEnd)
+  ), 0);
+  return hoursFromMinutes(minutes);
+}
+
 function computeShifts(shifts, settings) {
   const cleaned = normalizeShifts(shifts);
   const breakThreshold = Math.round((settings.breakThresholdHours ?? 5) * 60);
@@ -704,7 +714,7 @@ function defaultSettings() {
     maxDayHours: 10,
     minRestHours: 11,
     maxSplitGapHours: 3,
-    nightStart: '21:00',
+    nightStart: '20:00',
     nightEnd: '06:00',
     ot25FromHour: 36,
     ot25ToHour: 43,
@@ -749,6 +759,7 @@ module.exports = {
   overtimeFromPaid,
   dayCpHours,
   dayPremiumHours,
+  dayNightHours,
   recapWeeksFromDays,
   defaultSettings,
   defaultWords

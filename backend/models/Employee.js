@@ -299,6 +299,11 @@ const employeeSchema = new mongoose.Schema({
     type: Boolean,
     default: true
   },
+  /** Semaines pas encore commencées : MAL dans les 7 cases */
+  longSickLeave: {
+    type: Boolean,
+    default: false
+  },
   /** Note libre affichée dans le menu du salarié sur le planning */
   staffPlanningNote: {
     type: String,

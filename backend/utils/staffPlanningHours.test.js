@@ -269,4 +269,14 @@ const premiumWeek = hours.recapWeeksFromDays([sundayWorked, holidayWorked], sett
 assert.strictEqual(hours.formatHours(premiumWeek[0].premiumHours), '4h');
 assert.strictEqual(hours.formatHours(premiumWeek[0].paidHours), '4h');
 
+assert.strictEqual(settings.nightStart, '20:00');
+assert.strictEqual(hours.dayNightHours({
+  kind: 'shifts',
+  shifts: [{ startTime: '12:00', endTime: '20:30' }]
+}, settings), 0.5);
+assert.strictEqual(hours.dayNightHours({
+  kind: 'shifts',
+  shifts: [{ startTime: '12:00', endTime: '20:30' }]
+}, { nightStart: '21:00', nightEnd: '06:00' }), 0);
+
 console.log('staff planning hours tests OK');
