@@ -244,16 +244,42 @@ export function formatDayRange(dates = []) {
   return `${fmt(first)} au ${fmt(last)}`;
 }
 
+const TRAINING_MENTION = {
+  examen: "Période d'examen",
+  insitu: 'In Situ Learning'
+};
+
+export function trainingMention(day) {
+  const kind = day?.trainingKind;
+  if (kind === 'examen' || kind === 'insitu') return TRAINING_MENTION[kind];
+  const code = String(day?.code || '').trim().toUpperCase();
+  if (code === 'EXAMEN') return TRAINING_MENTION.examen;
+  if (code === 'INSITU') return TRAINING_MENTION.insitu;
+  return '';
+}
+
 export function cellLabel(day) {
-  if (!day || day.kind === 'empty') return '';
-  if (day.kind === 'code') return day.code || '';
-  if (day.kind === 'hours') return formatHours(day.volumeHours);
+  const mention = trainingMention(day);
+  if (!day || day.kind === 'empty') return mention;
+  if (day.kind === 'code') {
+    const code = String(day.code || '');
+    const upper = code.toUpperCase();
+    if (mention && (upper.startsWith('CFA') || upper === 'EXAMEN' || upper === 'INSITU' || upper === 'REPOS')) {
+      return mention;
+    }
+    return mention && code ? `${code}\n${mention}` : (code || mention);
+  }
+  if (day.kind === 'hours') {
+    const base = formatHours(day.volumeHours);
+    return mention ? `${base}\n${mention}` : base;
+  }
   if (day.kind === 'shifts') {
-    return (day.shifts || [])
+    const base = (day.shifts || [])
       .map((shift) => `${String(shift.startTime).replace(':', 'h')}–${String(shift.endTime).replace(':', 'h')}`)
       .join('\n');
+    return mention ? `${base}\n${mention}` : base;
   }
-  return '';
+  return mention;
 }
 
 export function formatClockShort(value) {
@@ -292,9 +318,18 @@ function alertClassForDay(day) {
   return minor ? ' sp-cell-alert sp-cell-alert-minor' : ' sp-cell-alert';
 }
 
+function trainingClass(day) {
+  const kind = day?.trainingKind;
+  const code = String(day?.code || '').toUpperCase();
+  if (kind === 'examen' || code === 'EXAMEN') return ' sp-cell-examen';
+  if (kind === 'insitu' || code === 'INSITU') return ' sp-cell-insitu';
+  return '';
+}
+
 export function cellClass(day) {
   const holiday = day?.isHoliday ? ' sp-cell-holiday-day' : '';
-  if (!day || !day.kind || day.kind === 'empty') return `sp-cell-empty${holiday}`;
+  const training = trainingClass(day);
+  if (!day || !day.kind || day.kind === 'empty') return `sp-cell-empty${training}${holiday}`;
   if (day.kind === 'code') {
     const code = String(day.code || '').toUpperCase();
     let base = 'sp-cell-code';
@@ -303,9 +338,9 @@ export function cellClass(day) {
     else if (code === 'MAL') base = 'sp-cell-code sp-cell-mal';
     else if (code === 'CP') base = 'sp-cell-code sp-cell-cp';
     else if (code === 'ABS') base = 'sp-cell-code sp-cell-abs';
-    return `${base}${alertClassForDay(day)}${holiday}`;
+    return `${base}${training}${alertClassForDay(day)}${holiday}`;
   }
-  return `sp-cell-${day.kind}${alertClassForDay(day)}${holiday}`;
+  return `sp-cell-${day.kind}${training}${alertClassForDay(day)}${holiday}`;
 }
 
 export function collectRowAlerts(rows) {

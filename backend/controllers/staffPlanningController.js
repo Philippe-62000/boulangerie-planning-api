@@ -10,7 +10,7 @@ const emailService = require('../services/emailService');
 const hours = require('../services/staffPlanningHours');
 const frenchHolidays = require('../utils/frenchPublicHolidays');
 const { findEmployeeByPersonName } = require('../utils/personName');
-const { cfaDatesByEmployee } = require('../utils/apprenticeCfaDates');
+const { cfaDatesByEmployee, trainingKindByEmployee } = require('../utils/apprenticeCfaDates');
 const { sanitizePlanningNote } = require('../utils/staffPlanningNote');
 
 function settingsPlain(doc) {
@@ -829,15 +829,20 @@ async function overlayCfaDays(weekObj) {
     }
   }
   if (!dateMetas.length) return weekObj;
-  const cfaMap = await cfaDatesByEmployee(dateMetas);
+  const kindMap = await trainingKindByEmployee(dateMetas);
   const stamp = (rows) => (rows || []).map((row) => {
-    const set = cfaMap.get(employeeIdKey(row.employeeId));
+    const kinds = kindMap.get(employeeIdKey(row.employeeId));
     return {
       ...row,
-      days: (row.days || []).map((day) => ({
-        ...day,
-        isCfa: !!(set && day.date && set.has(day.date)) || hours.isCfaCode(day.code)
-      }))
+      days: (row.days || []).map((day) => {
+        const trainingKind = (kinds && day.date && kinds.get(day.date)) || '';
+        const away = trainingKind === 'cfa' || trainingKind === 'examen';
+        return {
+          ...day,
+          trainingKind,
+          isCfa: away || hours.isCfaCode(day.code)
+        };
+      })
     };
   });
   weekObj.rows = stamp(weekObj.rows);

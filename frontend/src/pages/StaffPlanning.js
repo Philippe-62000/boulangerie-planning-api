@@ -1130,6 +1130,8 @@ const StaffPlanning = () => {
                             prevRest ? `Repos en semaine ${prevWeek.weekNumber}` : '',
                             sixthLimit ? '7e jour consécutif sans repos' : '',
                             locked ? 'Jour verrouillé' : '',
+                            day?.trainingKind === 'examen' ? "Période d'examen" : '',
+                            day?.trainingKind === 'insitu' ? 'In Situ Learning' : '',
                             formatPlanningImperativeTitle(day?.planningImperatives),
                             ...(day?.alerts || []).map((item) => item.message)
                           ].filter(Boolean).join(' · ');

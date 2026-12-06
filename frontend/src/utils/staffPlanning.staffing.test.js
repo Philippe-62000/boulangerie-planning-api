@@ -1,5 +1,6 @@
 import assert from 'assert';
 import {
+  cellLabel,
   isCfaDay,
   isShopStaffedDay,
   categoryDayStaffing,
@@ -111,5 +112,13 @@ const withCfa = categoryDayStaffing([
 assert.strictEqual(withCfa.days[0].count, 1);
 assert.strictEqual(formatHours(withCfa.days[0].hours), '7h');
 assert.strictEqual(withCfa.days[0].openCount, 0);
+
+assert.strictEqual(cellLabel({ kind: 'code', code: 'CFA8', trainingKind: 'cfa' }), 'CFA8');
+assert.strictEqual(cellLabel({ kind: 'code', code: 'CFA8', trainingKind: 'examen', paidHours: 8 }), "Période d'examen");
+assert.strictEqual(cellLabel({ kind: 'empty', trainingKind: 'insitu' }), 'In Situ Learning');
+assert.strictEqual(
+  cellLabel({ kind: 'shifts', trainingKind: 'insitu', shifts: [{ startTime: '08:00', endTime: '12:00' }] }),
+  '08h00–12h00\nIn Situ Learning'
+);
 
 console.log('staffPlanning staffing tests OK');

@@ -397,6 +397,8 @@
 .sp-cell-empty { color: #9aa3ad; }
 .sp-cell-repos { background: #f3f4f6; color: #4b5563; }
 .sp-cell-cfa { background: #eff6ff; color: #1d4ed8; }
+.sp-cell-examen { background: #eef0ff; color: #2436b0; }
+.sp-cell-insitu { background: #e7f6ee; color: #146c3a; }
 .sp-cell-mal { background: #fef2f2; color: #b91c1c; }
 .sp-cell-cp { background: #ecfdf5; color: #047857; }
 .sp-cell-abs { background: #fff7ed; color: #c2410c; }

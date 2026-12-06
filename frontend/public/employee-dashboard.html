@@ -1188,13 +1188,20 @@
             font-weight: 600;
         }
 
-        .wp-reason textarea {
+        .wp-reason textarea,
+        .wp-reason input {
             width: 100%;
-            min-height: 80px;
             margin-top: 6px;
             padding: 10px;
             border-radius: 10px;
             border: 1px solid #d1d5db;
+            font: inherit;
+            font-weight: 500;
+            box-sizing: border-box;
+        }
+
+        .wp-reason textarea {
+            min-height: 80px;
         }
 
         .wp-primary {
@@ -1226,6 +1233,11 @@
 
         .wp-card ul {
             margin: 8px 0 0 18px;
+        }
+
+        .wp-note {
+            white-space: pre-wrap;
+            margin: 0;
         }
 
         .phone-layout .wp-phone-title,
@@ -2477,7 +2489,25 @@
             problemIds: [],
             confirm: false,
             acting: false,
-            timer: null
+            timer: null,
+            missions: [],
+            missionsLoading: false,
+            missionsError: '',
+            missionsLinked: true,
+            missionsDate: '',
+            missionSaving: '',
+            whyOpen: '',
+            logs: [],
+            logsLoading: false,
+            logsError: '',
+            logsLinked: true,
+            logsDate: '',
+            logSaving: '',
+            logDraftWhat: '',
+            logDraftQty: '',
+            tariffs: '',
+            tariffsLoading: false,
+            tariffsError: ''
         };
         let wpChain = Promise.resolve();
         let wpJob = 0;
@@ -2626,6 +2656,133 @@
             }
         }
 
+        function wpMissionLabel(status) {
+            if (status === 'done') return 'Réalisée';
+            if (status === 'not_done') return 'Non réalisée';
+            if (status === 'incomplete') return 'Incomplète';
+            return 'À faire';
+        }
+
+        function wpOpenMissions() {
+            wp.view = 'mission-home';
+            wp.role = '';
+            wp.moment = '';
+            wp.confirm = false;
+            renderWorkPostPhone();
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+
+        function wpOpenTariffs() {
+            wp.view = 'tariffs';
+            wp.role = '';
+            wp.moment = '';
+            wp.confirm = false;
+            loadWorkTariffs();
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+
+        async function loadWorkTariffs() {
+            wp.tariffsLoading = true;
+            wp.tariffsError = '';
+            renderWorkPostPhone();
+            try {
+                const response = await fetch(`${API_URL}/work-posts/tariffs`, {
+                    headers: employeeAuthHeaders()
+                });
+                const data = await response.json().catch(() => ({}));
+                if (response.status === 404) {
+                    throw new Error('Les tarifs ne sont pas encore en ligne sur le serveur.');
+                }
+                if (!response.ok) {
+                    throw new Error(data.error || 'Impossible de charger les tarifs.');
+                }
+                wp.tariffs = data.content || '';
+            } catch (error) {
+                wp.tariffsError = error.message || 'Impossible de charger les tarifs.';
+            } finally {
+                wp.tariffsLoading = false;
+                renderWorkPostPhone();
+            }
+        }
+
+        function wpOpenMissionList() {
+            wp.view = 'missions';
+            wp.whyOpen = '';
+            loadWorkMissions();
+        }
+
+        function wpOpenWork() {
+            wp.view = 'work';
+            loadWorkLogs();
+        }
+
+        function wpAskWhy(id) {
+            wp.whyOpen = id;
+            wp.missionsError = '';
+            renderWorkPostPhone();
+        }
+
+        async function loadWorkMissions() {
+            wp.missionsLoading = true;
+            wp.missionsError = '';
+            renderWorkPostPhone();
+            try {
+                const response = await fetch(`${API_URL}/work-posts/missions/today`, {
+                    headers: employeeAuthHeaders()
+                });
+                const data = await response.json().catch(() => ({}));
+                if (response.status === 404) {
+                    throw new Error('Les missions ne sont pas encore en ligne sur le serveur.');
+                }
+                if (!response.ok) {
+                    throw new Error(data.error || 'Impossible de charger vos missions.');
+                }
+                wp.missionsLinked = data.linked !== false;
+                wp.missionsDate = data.date || '';
+                wp.missions = Array.isArray(data.missions) ? data.missions : [];
+            } catch (error) {
+                wp.missionsError = error.message || 'Impossible de charger vos missions.';
+            } finally {
+                wp.missionsLoading = false;
+                renderWorkPostPhone();
+            }
+        }
+
+        async function wpSetMission(id, status) {
+            if (wp.missionSaving) return;
+            let note = '';
+            if (status === 'not_done') {
+                const field = document.getElementById('wp-why-' + id);
+                note = field ? String(field.value || '').trim() : '';
+                if (!note) {
+                    wp.whyOpen = id;
+                    wp.missionsError = 'Indiquez pourquoi la tâche n’est pas réalisée.';
+                    renderWorkPostPhone();
+                    return;
+                }
+            }
+            wp.missionSaving = id;
+            wp.missionsError = '';
+            renderWorkPostPhone();
+            try {
+                const response = await fetch(`${API_URL}/work-posts/missions/${encodeURIComponent(id)}/report`, {
+                    method: 'PUT',
+                    headers: employeeAuthHeaders(),
+                    body: JSON.stringify({ status, note })
+                });
+                const data = await response.json().catch(() => ({}));
+                if (!response.ok) throw new Error(data.error || 'Enregistrement impossible.');
+                if (data.mission) {
+                    wp.missions = wp.missions.map(item => item.id === data.mission.id ? data.mission : item);
+                }
+            } catch (error) {
+                wp.missionsError = error.message || 'Enregistrement impossible.';
+            } finally {
+                wp.missionSaving = '';
+                renderWorkPostPhone();
+            }
+        }
+
         function wpOpenRole(roleId) {
             const role = wpRoles().find(item => item.id === roleId);
             if (!role) return;
@@ -2645,9 +2802,121 @@
             window.scrollTo({ top: 0, behavior: 'smooth' });
         }
 
+        async function loadWorkLogs() {
+            wp.logsLoading = true;
+            wp.logsError = '';
+            renderWorkPostPhone();
+            try {
+                const response = await fetch(`${API_URL}/work-posts/work-logs/today`, {
+                    headers: employeeAuthHeaders()
+                });
+                const data = await response.json().catch(() => ({}));
+                if (response.status === 404) throw new Error('Le suivi du travail n’est pas encore en ligne sur le serveur.');
+                if (!response.ok) throw new Error(data.error || 'Impossible de charger votre travail.');
+                wp.logsLinked = data.linked !== false;
+                wp.logsDate = data.date || '';
+                wp.logs = Array.isArray(data.logs) ? data.logs : [];
+            } catch (error) {
+                wp.logsError = error.message || 'Impossible de charger votre travail.';
+            } finally {
+                wp.logsLoading = false;
+                renderWorkPostPhone();
+            }
+        }
+
+        async function wpAddLog() {
+            if (wp.logSaving) return;
+            const label = String((document.getElementById('wpLogWhat') || {}).value || '').trim();
+            const quantity = String((document.getElementById('wpLogQty') || {}).value || '').trim();
+            wp.logDraftWhat = label;
+            wp.logDraftQty = quantity;
+            if (!label || !quantity) {
+                wp.logsError = 'Indiquez ce que vous avez fait et la quantité.';
+                renderWorkPostPhone();
+                return;
+            }
+            wp.logSaving = 'new';
+            wp.logsError = '';
+            renderWorkPostPhone();
+            try {
+                const response = await fetch(`${API_URL}/work-posts/work-logs`, {
+                    method: 'POST',
+                    headers: employeeAuthHeaders(),
+                    body: JSON.stringify({ label, quantity })
+                });
+                const data = await response.json().catch(() => ({}));
+                if (!response.ok) throw new Error(data.error || 'Enregistrement impossible.');
+                if (data.log) wp.logs.push(data.log);
+                wp.logDraftWhat = '';
+                wp.logDraftQty = '';
+            } catch (error) {
+                wp.logsError = error.message || 'Enregistrement impossible.';
+            } finally {
+                wp.logSaving = '';
+                renderWorkPostPhone();
+            }
+        }
+
+        async function wpSaveLog(id) {
+            if (wp.logSaving) return;
+            const label = String((document.getElementById('wp-log-label-' + id) || {}).value || '').trim();
+            const quantity = String((document.getElementById('wp-log-qty-' + id) || {}).value || '').trim();
+            wp.logSaving = id;
+            wp.logsError = '';
+            try {
+                const response = await fetch(`${API_URL}/work-posts/work-logs/${encodeURIComponent(id)}`, {
+                    method: 'PATCH',
+                    headers: employeeAuthHeaders(),
+                    body: JSON.stringify({ label, quantity })
+                });
+                const data = await response.json().catch(() => ({}));
+                if (!response.ok) throw new Error(data.error || 'Modification impossible.');
+                if (data.log) wp.logs = wp.logs.map(item => item.id === data.log.id ? data.log : item);
+            } catch (error) {
+                wp.logsError = error.message || 'Modification impossible.';
+            } finally {
+                wp.logSaving = '';
+                renderWorkPostPhone();
+            }
+        }
+
+        async function wpDeleteLog(id) {
+            if (wp.logSaving) return;
+            if (!window.confirm('Supprimer cette ligne ?')) return;
+            wp.logSaving = id;
+            wp.logsError = '';
+            try {
+                const response = await fetch(`${API_URL}/work-posts/work-logs/${encodeURIComponent(id)}`, {
+                    method: 'DELETE',
+                    headers: employeeAuthHeaders()
+                });
+                const data = await response.json().catch(() => ({}));
+                if (!response.ok) throw new Error(data.error || 'Suppression impossible.');
+                wp.logs = wp.logs.filter(item => item.id !== id);
+            } catch (error) {
+                wp.logsError = error.message || 'Suppression impossible.';
+            } finally {
+                wp.logSaving = '';
+                renderWorkPostPhone();
+            }
+        }
+
         function wpBack() {
             wp.confirm = false;
             wp.saveError = '';
+            if (wp.view === 'missions' || wp.view === 'work') {
+                wp.view = 'mission-home';
+                wp.whyOpen = '';
+                renderWorkPostPhone();
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+                return;
+            }
+            if (wp.view === 'mission-home' || wp.view === 'tariffs') {
+                wp.view = 'roles';
+                renderWorkPostPhone();
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+                return;
+            }
             if (wp.view === 'tasks' || wp.view === 'soon') {
                 const role = wpCurrentRole();
                 wp.view = role && role.menus && role.menus.length && wp.view === 'tasks' ? 'moments' : 'roles';
@@ -2869,7 +3138,96 @@
             if (wp.view === 'roles') {
                 body = `<h2 class="wp-phone-title">Suivi poste de travail</h2>
                     <p class="wp-phone-sub">Choisissez votre poste</p>
-                    ${wpRoles().map(role => `<button type="button" class="wp-choice" onclick="wpOpenRole('${role.id}')">${wpEsc(role.label)}<small>${role.menus && role.menus.length ? 'Ouvrir le suivi' : 'Bientôt disponible'}</small></button>`).join('')}`;
+                    ${wpRoles().map(role => `<button type="button" class="wp-choice" onclick="wpOpenRole('${role.id}')">${wpEsc(role.label)}<small>${role.menus && role.menus.length ? 'Ouvrir le suivi' : 'Bientôt disponible'}</small></button>`).join('')}
+                    <button type="button" class="wp-choice" onclick="wpOpenMissions()">Mes Missions<small>Missions du jour et travail fait</small></button>
+                    <button type="button" class="wp-choice" onclick="wpOpenTariffs()">Tarifs<small>Produits et prix selon le client</small></button>`;
+            } else if (wp.view === 'mission-home') {
+                body = `${back}
+                    <h2 class="wp-phone-title">Mes Missions</h2>
+                    <p class="wp-phone-sub">Choisissez</p>
+                    <button type="button" class="wp-choice" onclick="wpOpenMissionList()">Mes missions<small>À faire aujourd’hui</small></button>
+                    <button type="button" class="wp-choice" onclick="wpOpenWork()">Mon travail<small>Noter ce que vous avez fait</small></button>`;
+            } else if (wp.view === 'work') {
+                const when = wpFormatDate(wp.logsDate);
+                let list = '';
+                if (wp.logsLoading && !wp.logs.length) {
+                    list = '<div class="wp-card"><p>Chargement…</p></div>';
+                } else if (wp.logsError && !wp.logs.length) {
+                    list = `<div class="wp-card"><p>${wpEsc(wp.logsError)}</p></div>`;
+                } else if (!wp.logsLinked) {
+                    list = '<div class="wp-card"><p>Connectez-vous avec votre compte salarié pour noter votre travail.</p></div>';
+                } else {
+                    const form = `<div class="wp-card">
+                        <label class="wp-reason">Quoi
+                            <input id="wpLogWhat" maxlength="200" placeholder="Ex. Jambon Beurre" value="${wpEsc(wp.logDraftWhat || '')}">
+                        </label>
+                        <label class="wp-reason">Combien
+                            <input id="wpLogQty" inputmode="decimal" placeholder="8" value="${wpEsc(wp.logDraftQty || '')}">
+                        </label>
+                        <button type="button" class="wp-primary" ${wp.logSaving ? 'disabled' : ''} onclick="wpAddLog()">Valider</button>
+                    </div>`;
+                    const rows = wp.logs.map(log => `<article class="wp-task">
+                        <label class="wp-reason">Quoi
+                            <input id="wp-log-label-${log.id}" maxlength="200" value="${wpEsc(log.label)}">
+                        </label>
+                        <label class="wp-reason">Combien
+                            <input id="wp-log-qty-${log.id}" inputmode="decimal" value="${wpEsc(log.quantity)}">
+                        </label>
+                        <div class="wp-actions">
+                            <button type="button" ${wp.logSaving ? 'disabled' : ''} onclick="wpSaveLog('${log.id}')">Modifier</button>
+                            <button type="button" ${wp.logSaving ? 'disabled' : ''} onclick="wpDeleteLog('${log.id}')">Supprimer</button>
+                        </div>
+                    </article>`).join('');
+                    list = `${wp.logsError ? `<div class="wp-card"><p>${wpEsc(wp.logsError)}</p></div>` : ''}${form}${rows || '<div class="wp-card"><p>Aucune ligne pour aujourd’hui.</p></div>'}`;
+                }
+                body = `${back}
+                    <h2 class="wp-phone-title">Mon travail</h2>
+                    <p class="wp-phone-sub">${wpEsc(when || 'Aujourd’hui')}</p>
+                    ${list}`;
+            } else if (wp.view === 'tariffs') {
+                let note = '';
+                if (wp.tariffsLoading && !wp.tariffs) {
+                    note = '<div class="wp-card"><p>Chargement…</p></div>';
+                } else if (wp.tariffsError) {
+                    note = `<div class="wp-card"><p>${wpEsc(wp.tariffsError)}</p></div>`;
+                } else if (!String(wp.tariffs || '').trim()) {
+                    note = '<div class="wp-card"><p>Aucun tarif n’a encore été saisi.</p></div>';
+                } else {
+                    note = `<div class="wp-card"><p class="wp-note">${wpEsc(wp.tariffs)}</p></div>`;
+                }
+                body = `${back}
+                    <h2 class="wp-phone-title">Tarifs</h2>
+                    <p class="wp-phone-sub">Produits et prix selon le client</p>
+                    ${note}`;
+            } else if (wp.view === 'missions') {
+                const when = wpFormatDate(wp.missionsDate);
+                let list = '';
+                if (wp.missionsLoading && !wp.missions.length) {
+                    list = '<div class="wp-card"><p>Chargement…</p></div>';
+                } else if (wp.missionsError) {
+                    list = `<div class="wp-card"><p>${wpEsc(wp.missionsError)}</p></div>`;
+                } else if (!wp.missionsLinked) {
+                    list = '<div class="wp-card"><p>Connectez-vous avec votre compte salarié pour voir les missions qui vous sont attribuées.</p></div>';
+                } else if (!wp.missions.length) {
+                    list = '<div class="wp-card"><p>Aucune mission pour aujourd’hui.</p></div>';
+                } else {
+                    list = wp.missions.map(mission => `<article class="wp-task">
+                        <h3>${wpEsc(mission.title)}</h3>
+                        ${mission.detail ? `<p>${wpEsc(mission.detail)}</p>` : ''}
+                        <p>Vous : ${wpEsc(wpMissionLabel(mission.employeeStatus))}${mission.employeeNote ? ` — ${wpEsc(mission.employeeNote)}` : ''}${mission.supervisorStatus ? ` · Supervision : ${wpEsc(wpMissionLabel(mission.supervisorStatus))}` : ''}${mission.supervisorNote ? ` — ${wpEsc(mission.supervisorNote)}` : ''}</p>
+                        ${(wp.whyOpen === mission.id || mission.employeeStatus === 'not_done') ? `<label class="wp-reason">Pourquoi ce n’est pas réalisé ?
+                            <textarea id="wp-why-${mission.id}" maxlength="500" placeholder="Décrivez la raison">${wpEsc(mission.employeeNote || '')}</textarea>
+                        </label>` : ''}
+                        <div class="wp-actions">
+                            <button type="button" class="${mission.employeeStatus === 'done' ? 'is-done' : ''}" ${wp.missionSaving === mission.id ? 'disabled' : ''} onclick="wpSetMission('${mission.id}', 'done')">Réalisée</button>
+                            <button type="button" class="${mission.employeeStatus === 'not_done' ? 'is-missed' : ''}" ${wp.missionSaving === mission.id ? 'disabled' : ''} onclick="${(wp.whyOpen === mission.id || mission.employeeStatus === 'not_done') ? `wpSetMission('${mission.id}', 'not_done')` : `wpAskWhy('${mission.id}')`}">Non réalisée</button>
+                        </div>
+                    </article>`).join('');
+                }
+                body = `${back}
+                    <h2 class="wp-phone-title">Mes Missions</h2>
+                    <p class="wp-phone-sub">${wpEsc(when || 'Aujourd’hui')}</p>
+                    ${list}`;
             } else if (wp.view === 'soon') {
                 const role = wpCurrentRole();
                 body = `${back}
@@ -3157,18 +3515,35 @@
             }
         }
 
+        function planTrainingMention(day) {
+            if (!day) return '';
+            if (day.trainingKind === 'examen' || String(day.code || '').toUpperCase() === 'EXAMEN') return "Période d'examen";
+            if (day.trainingKind === 'insitu' || String(day.code || '').toUpperCase() === 'INSITU') return 'In Situ Learning';
+            return '';
+        }
+
         function planCellLabel(day) {
-            if (!day || day.kind === 'empty') return '—';
-            if (day.kind === 'code') return day.code || '—';
-            if (day.kind === 'hours') return formatPlanHours(day.volumeHours);
+            const mention = planTrainingMention(day);
+            if (!day || day.kind === 'empty') return mention || '—';
+            if (day.kind === 'code') {
+                const code = day.code || '';
+                const upper = String(code).toUpperCase();
+                if (mention && (upper.startsWith('CFA') || upper === 'EXAMEN' || upper === 'INSITU' || upper === 'REPOS')) return mention;
+                return mention && code ? `${code}\n${mention}` : (code || mention || '—');
+            }
+            if (day.kind === 'hours') {
+                const base = formatPlanHours(day.volumeHours);
+                return mention ? `${base}\n${mention}` : base;
+            }
             if (day.kind === 'shifts') {
-                return (day.shifts || []).map((shift) => {
+                const base = (day.shifts || []).map((shift) => {
                     const start = String(shift.startTime || '').replace(':', 'h');
                     const end = String(shift.endTime || '').replace(':', 'h');
                     return `${start}–${end}`;
                 }).join('\n');
+                return mention ? `${base}\n${mention}` : base;
             }
-            return '—';
+            return mention || '—';
         }
 
         function escapeHtml(value) {
