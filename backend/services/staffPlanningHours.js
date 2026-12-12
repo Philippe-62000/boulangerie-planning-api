@@ -228,6 +228,10 @@ function computeShifts(shifts, settings) {
   };
 }
 
+function sanitizeDayComment(value) {
+  return String(value || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+}
+
 function emptyDay(day, date) {
   return {
     day,
@@ -245,6 +249,7 @@ function emptyDay(day, date) {
     holidayHours: 0,
     deductedBreakMinutes: 0,
     isHoliday: false,
+    comment: '',
     alerts: []
   };
 }
@@ -329,6 +334,7 @@ function findWord(settings, code) {
 
 function computeDay(input, dayMeta, settings, contractedHours) {
   const base = emptyDay(dayMeta.day, dayMeta.date);
+  base.comment = sanitizeDayComment(input?.comment);
   const kind = input?.kind || 'empty';
 
   if (kind === 'code') {
@@ -634,16 +640,17 @@ function withHolidayHours(days, holidayDates = []) {
 function refreshDayComputation(day, settings, contractedHours) {
   const plain = plainDay(day) || {};
   const meta = { day: plain.day, date: plain.date };
+  const comment = plain.comment || '';
   if (plain.kind === 'shifts') {
-    return computeDay({ kind: 'shifts', shifts: plain.shifts }, meta, settings, contractedHours);
+    return computeDay({ kind: 'shifts', shifts: plain.shifts, comment }, meta, settings, contractedHours);
   }
   if (plain.kind === 'code') {
-    return computeDay({ kind: 'code', code: plain.code }, meta, settings, contractedHours);
+    return computeDay({ kind: 'code', code: plain.code, comment }, meta, settings, contractedHours);
   }
   if (plain.kind === 'hours') {
-    return computeDay({ kind: 'hours', volumeHours: plain.volumeHours }, meta, settings, contractedHours);
+    return computeDay({ kind: 'hours', volumeHours: plain.volumeHours, comment }, meta, settings, contractedHours);
   }
-  return emptyDay(meta.day, meta.date);
+  return computeDay({ kind: 'empty', comment }, meta, settings, contractedHours);
 }
 
 function withCpHours(days, settings, contractedHours) {
@@ -738,6 +745,7 @@ module.exports = {
   weekDates,
   normalizeShifts,
   computeDay,
+  sanitizeDayComment,
   cpHoursForContract,
   emptyDay,
   plainDay,

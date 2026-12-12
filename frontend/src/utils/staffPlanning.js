@@ -291,6 +291,18 @@ export function formatClockShort(value) {
   return minute === '00' ? `${hour}h` : `${hour}h${minute}`;
 }
 
+export function dayCommentText(day) {
+  return String(day?.comment || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+}
+
+function escapeHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
 export function formatPlanningImperative(items) {
   const list = Array.isArray(items) ? items.filter(Boolean) : [];
   if (!list.length) return '';
@@ -462,10 +474,14 @@ export function buildShopPrintHtml({ weekNumber, dates = [], rows = [], holidayD
         : '';
       const shown = dayDisplayHours(day, row.contractedHours);
       const hoursText = shown > 0 ? `<div class="hrs">${formatHours(shown)}</div>` : '';
+      const imperative = formatPlanningImperative(day?.planningImperatives);
+      const imperativeHtml = imperative ? `<div class="indispo">${escapeHtml(imperative)}</div>` : '';
+      const comment = dayCommentText(day);
+      const commentHtml = comment ? `<div class="day-comment">${escapeHtml(comment)}</div>` : '';
       const minorOver = (day?.alerts || []).some((alert) => alert.type === 'minor_max_day');
       const tdClass = minorOver ? ' class="minor-over"' : '';
       const minorMark = minorOver ? '<div class="minor">Mineur &gt; 8h</div>' : '';
-      return `<td${tdClass}>${label}${hoursText}${minorMark}${pause}</td>`;
+      return `<td${tdClass}>${label}${hoursText}${minorMark}${imperativeHtml}${commentHtml}${pause}</td>`;
     }).join('');
     const weekHours = rowWeekHours(row, true);
     const recup = rowRecupHours(row);
@@ -485,11 +501,13 @@ export function buildShopPrintHtml({ weekNumber, dates = [], rows = [], holidayD
   table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 10px; }
   th, td { border: 1px solid #333; padding: 4px 3px; text-align: center; vertical-align: top; }
   th { background: #f0f0f0; }
-  td { height: 52px; }
+  td { height: auto; min-height: 64px; }
   .sp-print-group th { text-align: left; background: #d9d9d9; height: auto; font-size: 11px; }
   .pause { margin-top: 8px; border-top: 1px dashed #666; padding-top: 3px; font-size: 9px; white-space: nowrap; }
   .pause-none { border-top: none; font-style: italic; }
   .hrs { font-size: 9px; color: #333; }
+  .indispo { margin-top: 3px; font-size: 9px; font-weight: 700; }
+  .day-comment { margin-top: 3px; font-size: 10px; font-weight: 700; }
   .minor-over { box-shadow: inset 0 0 0 2px #dc2626; }
   .minor { margin-top: 3px; font-size: 9px; font-weight: 700; color: #b91c1c; }
   .staffing-row th, .staffing-row td { background: #eef2ff; font-weight: 700; height: auto; }

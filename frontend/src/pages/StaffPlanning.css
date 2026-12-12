@@ -221,7 +221,8 @@
 .sp-cell-hours,
 .sp-cell-holiday-hint,
 .sp-pause-line,
-.sp-cell-imperative {
+.sp-cell-imperative,
+.sp-cell-comment {
   position: relative;
   z-index: 1;
 }
@@ -782,6 +783,14 @@
   padding: 0.12rem 0.28rem;
 }
 
+.sp-cell-comment {
+  margin-top: 0.2rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 1.2;
+  color: #1e3a8a;
+}
+
 .sp-imperative-banner {
   display: flex;
   flex-direction: column;
@@ -1000,7 +1009,8 @@
   }
 
   .sp-cell {
-    height: 52px;
+    height: auto;
+    min-height: 64px;
   }
 
   .sp-staffing-row td {
@@ -1051,12 +1061,15 @@
     display: none;
   }
 
-  .sp-cell-holiday-hint {
+  .sp-cell-holiday-hint,
+  .sp-cell-comment {
     color: #000;
   }
 
   .sp-cell-imperative {
-    display: none !important;
+    color: #000;
+    background: transparent;
+    padding: 0;
   }
 
   .sp-cell-imperative-day {

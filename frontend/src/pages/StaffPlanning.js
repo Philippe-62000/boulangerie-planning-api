@@ -7,6 +7,7 @@ import {
   addIsoWeeks,
   cellClass,
   cellLabel,
+  dayCommentText,
   collectRowAlerts,
   formatPlanningImperative,
   formatPlanningImperativeTitle,
@@ -353,6 +354,7 @@ const StaffPlanning = () => {
       end1: shifts[0]?.endTime || emptyEditor.end1,
       start2: shifts[1]?.startTime || '',
       end2: shifts[1]?.endTime || '',
+      comment: dayCommentText(day),
       applyToWeek: false
     });
   };
@@ -423,7 +425,7 @@ const StaffPlanning = () => {
     saveCell({
       employeeId: editor.employeeId,
       day: editor.day,
-      cell: { kind: 'shifts', shifts },
+      cell: { kind: 'shifts', shifts, comment: dayCommentText({ comment: editor.comment }) },
       applyToWeek: !!editor.applyToWeek,
       layer
     }, { openNext: true });
@@ -434,7 +436,7 @@ const StaffPlanning = () => {
     saveCell({
       employeeId: editor.employeeId,
       day: editor.day,
-      cell: { kind: 'code', code },
+      cell: { kind: 'code', code, comment: dayCommentText({ comment: editor.comment }) },
       applyToWeek: !!editor.applyToWeek,
       layer
     });
@@ -1133,9 +1135,11 @@ const StaffPlanning = () => {
                             day?.trainingKind === 'examen' ? "Période d'examen" : '',
                             day?.trainingKind === 'insitu' ? 'In Situ Learning' : '',
                             formatPlanningImperativeTitle(day?.planningImperatives),
+                            dayCommentText(day),
                             ...(day?.alerts || []).map((item) => item.message)
                           ].filter(Boolean).join(' · ');
                           const pauseLine = pauseLineForDay(day, settings);
+                          const dayComment = dayCommentText(day);
                           return (
                             <td
                               key={dayName}
@@ -1154,7 +1158,10 @@ const StaffPlanning = () => {
                                 <div className="sp-cell-holiday-hint">Férié</div>
                               )}
                               {imperativeLabel && (
-                                <div className="sp-cell-imperative no-print">{imperativeLabel}</div>
+                                <div className="sp-cell-imperative">{imperativeLabel}</div>
+                              )}
+                              {dayComment && (
+                                <div className="sp-cell-comment">{dayComment}</div>
                               )}
                               {day?.alerts?.length > 0 && <div className="sp-cell-flag">!</div>}
                               {pauseLine && (
@@ -1612,9 +1619,6 @@ const StaffPlanning = () => {
               Un CP appliqué à toute la semaine laisse les jours REPOS à 0 h (6 j de CP + 1 repos = le volume du contrat).
               Tab : heure → minutes → heure de fin. Entrée : enregistrer et ouvrir le jour suivant (sauf le dimanche).
             </p>
-            <button type="submit" className="btn btn-primary" disabled={saving}>
-              {saving ? '…' : 'Enregistrer les horaires'}
-            </button>
             <div className="sp-word-block">
               <p className="sp-word-title">Mots-codes</p>
               <div className="sp-word-chips">
@@ -1636,6 +1640,20 @@ const StaffPlanning = () => {
                 ))}
               </div>
             </div>
+            <label className="sp-comment-field">
+              Commentaire
+              <input
+                type="text"
+                className="form-control"
+                maxLength={40}
+                value={editor.comment || ''}
+                placeholder="Vente, Prépa…"
+                onChange={(e) => setEditor((current) => current && ({ ...current, comment: e.target.value }))}
+              />
+            </label>
+            <button type="submit" className="btn btn-primary" disabled={saving}>
+              {saving ? '…' : 'Enregistrer les horaires'}
+            </button>
             <div className="sp-modal-actions">
               <button type="button" className="btn btn-secondary" onClick={clearCell} disabled={saving}>Effacer</button>
               <button type="button" className="btn btn-secondary" onClick={() => setEditor(null)} disabled={saving}>Annuler</button>

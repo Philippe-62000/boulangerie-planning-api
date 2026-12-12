@@ -279,4 +279,26 @@ assert.strictEqual(hours.dayNightHours({
   shifts: [{ startTime: '12:00', endTime: '20:30' }]
 }, { nightStart: '21:00', nightEnd: '06:00' }), 0);
 
+const withNote = hours.computeDay(
+  { kind: 'shifts', shifts: [{ startTime: '06:00', endTime: '13:00' }], comment: '  Vente  ' },
+  { day: 'Lundi', date: '2026-12-14' },
+  settings,
+  35
+);
+assert.strictEqual(withNote.comment, 'Vente');
+assert.strictEqual(hours.formatHours(withNote.paidHours), '6h30');
+const kept = hours.summarizeDays([withNote], 35, settings);
+assert.strictEqual(kept.days[0].comment, 'Vente');
+const longNote = hours.computeDay(
+  { kind: 'code', code: 'REPOS', comment: 'Prépa'.repeat(20) },
+  { day: 'Mardi', date: '2026-12-15' },
+  settings,
+  35
+);
+assert.strictEqual(longNote.comment.length, 40);
+const cleared = hours.summarizeDays([
+  { ...withNote, kind: 'empty', shifts: [], comment: '' }
+], 35, settings);
+assert.strictEqual(cleared.days[0].comment, '');
+
 console.log('staff planning hours tests OK');

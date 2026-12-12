@@ -3648,7 +3648,11 @@
                           ? (Number(row.contractedHours) > 0 ? Number(row.contractedHours) / 6 : 35 / 6)
                           : 0);
                     const hours = shown > 0 ? `<div style="font-size:12px;color:#334155;">${escapeHtml(formatPlanHours(shown))}</div>` : '';
-                    return `<td>${label}${hours}</td>`;
+                    const comment = String((day && day.comment) || '').replace(/\s+/g, ' ').trim();
+                    const commentHtml = comment
+                        ? `<div style="margin-top:2px;font-size:12px;font-weight:700;">${escapeHtml(comment)}</div>`
+                        : '';
+                    return `<td>${label}${hours}${commentHtml}</td>`;
                 }).join('');
                 const recup = Number(row.recupHours) || 0;
                 const worked = (row.days || []).reduce((sum, day) => sum + (Number(day.paidHours) || 0), 0) || Number(row.weeklyPaidHours) || 0;

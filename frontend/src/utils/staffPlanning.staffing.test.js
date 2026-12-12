@@ -1,6 +1,8 @@
 import assert from 'assert';
 import {
   cellLabel,
+  dayCommentText,
+  buildShopPrintHtml,
   isCfaDay,
   isShopStaffedDay,
   categoryDayStaffing,
@@ -129,5 +131,28 @@ assert.strictEqual(
   cellLabel({ kind: 'shifts', trainingKind: 'insitu', shifts: [{ startTime: '08:00', endTime: '12:00' }] }),
   '08h00–12h00\nIn Situ Learning'
 );
+
+assert.strictEqual(dayCommentText({ comment: '  Vente  ' }), 'Vente');
+assert.strictEqual(dayCommentText({ comment: 'Prépa'.repeat(20) }).length, 40);
+const printed = buildShopPrintHtml({
+  weekNumber: 50,
+  dates: [{ day: 'Lundi', date: '2026-12-07' }],
+  rows: [{
+    employeeName: 'Ada',
+    contractedHours: 35,
+    days: [{
+      day: 'Lundi',
+      kind: 'shifts',
+      shifts: [{ startTime: '06:00', endTime: '13:00' }],
+      paidHours: 6.5,
+      comment: 'Vente',
+      planningImperatives: [{ kind: 'unavailable', startTime: '14:00', endTime: '16:00' }]
+    }]
+  }]
+});
+assert.ok(printed.includes('06h00–13h00'));
+assert.ok(printed.includes('6h30'));
+assert.ok(printed.includes('Indispo 14h–16h'));
+assert.ok(printed.includes('day-comment">Vente'));
 
 console.log('staffPlanning staffing tests OK');

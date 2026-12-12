@@ -333,7 +333,8 @@ function copyDayPayload(day) {
     kind: plain.kind || 'empty',
     code: plain.code,
     shifts: plain.shifts,
-    volumeHours: plain.volumeHours
+    volumeHours: plain.volumeHours,
+    comment: plain.comment || ''
   };
 }
 
@@ -754,7 +755,8 @@ function leanForecastRows(rows) {
           absenceHours: Number(day.absenceHours) || 0,
           holidayHours: Number(day.holidayHours) || 0,
           deductedBreakMinutes: Number(day.deductedBreakMinutes) || 0,
-          isHoliday: !!day.isHoliday
+          isHoliday: !!day.isHoliday,
+          comment: hours.sanitizeDayComment(day.comment)
         };
       }),
       weeklyPaidHours: Number(plain.weeklyPaidHours) || 0,
@@ -777,7 +779,8 @@ function snapshotFingerprint(rows) {
       code: day.code || '',
       shifts: day.shifts || [],
       volumeHours: day.volumeHours || 0,
-      paidHours: day.paidHours || 0
+      paidHours: day.paidHours || 0,
+      comment: day.comment || ''
     }))
   })));
 }
@@ -1017,7 +1020,12 @@ function ensureActualCopy(weekDoc) {
 }
 
 function applyCodeToDay(day, code, settings, contractedHours) {
-  return hours.computeDay({ kind: 'code', code }, { day: day.day, date: day.date }, settings, contractedHours);
+  return hours.computeDay(
+    { kind: 'code', code, comment: day?.comment || '' },
+    { day: day.day, date: day.date },
+    settings,
+    contractedHours
+  );
 }
 
 function weekStartsTodayOrLater(dates) {
@@ -1236,6 +1244,14 @@ function collectAlerts(weekDoc) {
   return items;
 }
 
+function escapeHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
 function formatDayLabel(day) {
   if (day.kind === 'code') return day.code || '';
   if (day.kind === 'hours') return hours.formatHours(day.volumeHours);
@@ -1268,6 +1284,7 @@ function signatureSnapshot(row) {
       kind: day.kind,
       code: day.code || '',
       paidHours: day.paidHours || 0,
+      comment: day.comment || '',
       label: formatDayLabel(day)
     }))
   };
@@ -1329,7 +1346,10 @@ function buildPlanningEmail({
       const holiday = day?.isHoliday && day.paidHours
         ? '<br/><small>Férié (majoré)</small>'
         : (day?.isHoliday ? '<br/><small>Férié</small>' : '');
-      return `<td style="border:1px solid #ddd;padding:6px;text-align:center;font-size:13px;">${label || '—'}${paidHours}${holiday}</td>`;
+      const note = String(day?.comment || '').trim()
+        ? `<br/><small>${escapeHtml(day.comment)}</small>`
+        : '';
+      return `<td style="border:1px solid #ddd;padding:6px;text-align:center;font-size:13px;">${label || '—'}${paidHours}${holiday}${note}</td>`;
     }).join('');
     const recup = Number(row.recupHours) || 0;
     const cpHours = Number(row.weeklyCpHours) || 0;
@@ -1670,7 +1690,11 @@ const updateCell = async (req, res) => {
       if (!useActual && isIsoDayFinished(item.date, lock.today)) {
         return item;
       }
-      return hours.computeDay(cell || { kind: 'empty' }, { day: item.day, date: item.date }, settings, plain.contractedHours);
+      const source = cell || { kind: 'empty' };
+      const payload = matchesDay
+        ? source
+        : { ...source, comment: item.comment || '' };
+      return hours.computeDay(payload, { day: item.day, date: item.date }, settings, plain.contractedHours);
     });
     const nextRow = summarizeRow({
       ...plain,
