@@ -24,7 +24,8 @@ const Parameters = () => {
   // États pour la gestion des mots de passe
   const [passwords, setPasswords] = useState({
     admin: '',
-    employee: ''
+    employee: '',
+    responsable: ''
   });
   const [savingPasswords, setSavingPasswords] = useState(false);
   
@@ -465,7 +466,7 @@ const Parameters = () => {
       console.log('🔐 Tentative de mise à jour des mots de passe:', passwords);
       
       // Vérifier qu'au moins un mot de passe est saisi
-      if (!passwords.admin && !passwords.employee) {
+      if (!passwords.admin && !passwords.employee && !passwords.responsable) {
         toast.error('Veuillez saisir au moins un mot de passe');
         setSavingPasswords(false);
         return;
@@ -482,6 +483,11 @@ const Parameters = () => {
         setSavingPasswords(false);
         return;
       }
+      if (passwords.responsable && passwords.responsable.length < 6) {
+        toast.error('Le mot de passe responsable doit contenir au moins 6 caractères');
+        setSavingPasswords(false);
+        return;
+      }
 
       // Envoyer les mots de passe dans le bon format
       const passwordData = {};
@@ -491,12 +497,15 @@ const Parameters = () => {
       if (passwords.employee) {
         passwordData.employee = passwords.employee;
       }
+      if (passwords.responsable) {
+        passwordData.responsable = passwords.responsable;
+      }
 
       console.log('🔐 Envoi des mots de passe:', passwordData);
       await api.put('/passwords/update', passwordData);
 
       toast.success('Mots de passe mis à jour avec succès');
-      setPasswords({ admin: '', employee: '' });
+      setPasswords({ admin: '', employee: '', responsable: '' });
     } catch (error) {
       console.error('❌ Erreur lors de la mise à jour des mots de passe:', error);
       toast.error('Erreur lors de la mise à jour des mots de passe');
@@ -537,7 +546,10 @@ const Parameters = () => {
       const permissionsToUpdate = menuPermissions.map(permission => ({
         _id: permission._id,
         isVisibleToAdmin: permission.isVisibleToAdmin,
-        isVisibleToEmployee: permission.isVisibleToEmployee
+        isVisibleToEmployee: permission.isVisibleToEmployee,
+        isVisibleToResponsable: permission.menuId === 'parameters'
+          ? false
+          : !!permission.isVisibleToResponsable
       }));
 
       await api.put('/menu-permissions/batch', { permissions: permissionsToUpdate });
@@ -959,6 +971,21 @@ const Parameters = () => {
             </div>
             
             <div className="password-item">
+              <label htmlFor="responsable-password">
+                <span className="password-icon">🧭</span>
+                Mot de passe Responsable
+              </label>
+              <input
+                id="responsable-password"
+                type="password"
+                value={passwords.responsable}
+                onChange={(e) => handlePasswordChange('responsable', e.target.value)}
+                placeholder="Nouveau mot de passe (min. 6 caractères)"
+                className="password-input"
+              />
+            </div>
+
+            <div className="password-item">
               <label htmlFor="employee-password">
                 <span className="password-icon">👤</span>
                 Mot de passe Salarié
@@ -979,8 +1006,8 @@ const Parameters = () => {
                 onClick={savePasswords}
                 disabled={savingPasswords}
                 style={{ 
-                  opacity: (!passwords.admin && !passwords.employee) ? 0.6 : 1,
-                  cursor: (!passwords.admin && !passwords.employee) ? 'not-allowed' : 'pointer'
+                  opacity: (!passwords.admin && !passwords.employee && !passwords.responsable) ? 0.6 : 1,
+                  cursor: (!passwords.admin && !passwords.employee && !passwords.responsable) ? 'not-allowed' : 'pointer'
                 }}
               >
                 {savingPasswords ? '🔐 Mise à jour...' : '🔐 Mettre à jour les mots de passe'}
@@ -1087,7 +1114,7 @@ const Parameters = () => {
           <div className="card">
         <div className="card-header">
           <h3>🔐 Gestion des Permissions de Menu</h3>
-          <p>Configurez quels menus sont visibles pour les salariés</p>
+          <p>Cochez les menus visibles pour le salarié et pour le responsable. Le menu Paramètres reste réservé à l’administrateur.</p>
         </div>
         <div className="card-body">
           {loadingPermissions ? (
@@ -1101,6 +1128,7 @@ const Parameters = () => {
                 <div className="permissions-header">
                   <div className="permission-menu">Menu</div>
                   <div className="permission-admin">👑 Admin</div>
+                  <div className="permission-responsable">🧭 Responsable</div>
                   <div className="permission-employee">👤 Salarié</div>
                 </div>
                 {menuPermissions.map(permission => (
@@ -1142,6 +1170,14 @@ const Parameters = () => {
                         checked={permission.isVisibleToAdmin}
                         onChange={(e) => handlePermissionChange(permission.menuId, 'isVisibleToAdmin', e.target.checked)}
                         disabled
+                      />
+                    </div>
+                    <div className="permission-responsable">
+                      <input
+                        type="checkbox"
+                        checked={permission.menuId === 'parameters' ? false : !!permission.isVisibleToResponsable}
+                        onChange={(e) => handlePermissionChange(permission.menuId, 'isVisibleToResponsable', e.target.checked)}
+                        disabled={permission.menuId === 'parameters'}
                       />
                     </div>
                     <div className="permission-employee">

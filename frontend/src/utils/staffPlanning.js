@@ -474,14 +474,12 @@ export function buildShopPrintHtml({ weekNumber, dates = [], rows = [], holidayD
         : '';
       const shown = dayDisplayHours(day, row.contractedHours);
       const hoursText = shown > 0 ? `<div class="hrs">${formatHours(shown)}</div>` : '';
-      const imperative = formatPlanningImperative(day?.planningImperatives);
-      const imperativeHtml = imperative ? `<div class="indispo">${escapeHtml(imperative)}</div>` : '';
       const comment = dayCommentText(day);
       const commentHtml = comment ? `<div class="day-comment">${escapeHtml(comment)}</div>` : '';
       const minorOver = (day?.alerts || []).some((alert) => alert.type === 'minor_max_day');
       const tdClass = minorOver ? ' class="minor-over"' : '';
       const minorMark = minorOver ? '<div class="minor">Mineur &gt; 8h</div>' : '';
-      return `<td${tdClass}>${label}${hoursText}${minorMark}${imperativeHtml}${commentHtml}${pause}</td>`;
+      return `<td${tdClass}>${label}${hoursText}${minorMark}${commentHtml}${pause}</td>`;
     }).join('');
     const weekHours = rowWeekHours(row, true);
     const recup = rowRecupHours(row);
@@ -506,7 +504,6 @@ export function buildShopPrintHtml({ weekNumber, dates = [], rows = [], holidayD
   .pause { margin-top: 8px; border-top: 1px dashed #666; padding-top: 3px; font-size: 9px; white-space: nowrap; }
   .pause-none { border-top: none; font-style: italic; }
   .hrs { font-size: 9px; color: #333; }
-  .indispo { margin-top: 3px; font-size: 9px; font-weight: 700; }
   .day-comment { margin-top: 3px; font-size: 10px; font-weight: 700; }
   .minor-over { box-shadow: inset 0 0 0 2px #dc2626; }
   .minor { margin-top: 3px; font-size: 9px; font-weight: 700; color: #b91c1c; }

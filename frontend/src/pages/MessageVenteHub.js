@@ -4,7 +4,7 @@ import { useAuth } from '../contexts/AuthContext';
 import './MessageVenteHub.css';
 
 const MessageVenteHub = () => {
-  const { isAdmin } = useAuth();
+  const { isAdmin, isResponsable } = useAuth();
 
   return (
     <div className="mv-hub">
@@ -18,7 +18,7 @@ const MessageVenteHub = () => {
           <h2>Message à Imprimer</h2>
           <p>Le texte est imprimé sur l’imprimante des commandes (ticket caisse).</p>
         </Link>
-        {isAdmin() && (
+        {(isAdmin() || isResponsable()) && (
           <Link to="/message-vente/diffuser" className="mv-hub-card">
             <span className="mv-hub-icon">📢</span>
             <h2>Message à Diffuser</h2>

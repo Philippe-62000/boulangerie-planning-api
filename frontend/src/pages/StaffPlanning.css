@@ -1067,9 +1067,7 @@
   }
 
   .sp-cell-imperative {
-    color: #000;
-    background: transparent;
-    padding: 0;
+    display: none !important;
   }
 
   .sp-cell-imperative-day {

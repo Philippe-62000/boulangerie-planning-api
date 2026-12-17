@@ -152,7 +152,8 @@ const printed = buildShopPrintHtml({
 });
 assert.ok(printed.includes('06h00–13h00'));
 assert.ok(printed.includes('6h30'));
-assert.ok(printed.includes('Indispo 14h–16h'));
+assert.ok(!printed.includes('Indispo'));
+assert.ok(!printed.includes('Repos demandé'));
 assert.ok(printed.includes('day-comment">Vente'));
 
 console.log('staffPlanning staffing tests OK');

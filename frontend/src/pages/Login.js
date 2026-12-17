@@ -80,6 +80,7 @@ const Login = () => {
         const userRole = {
           role: 'admin',
           name: 'Administrateur',
+          sessionKind: 'site',
           permissions: ['all']
         };
         login(userRole);
@@ -89,6 +90,43 @@ const Login = () => {
       }
     } catch (error) {
       console.error('Erreur lors de la connexion:', error);
+      setError('Erreur de connexion au serveur');
+    }
+  };
+
+  const handleResponsableLogin = async () => {
+    try {
+      const response = await fetch(`${API_URL}/auth/responsable-login`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ password })
+      });
+
+      const data = await response.json();
+
+      if (data.success && data.token) {
+        setStoredToken(data.token);
+        login({
+          role: 'responsable',
+          name: data.user?.name || 'Responsable',
+          sessionKind: 'site',
+          permissions: data.user?.permissions || [
+            'view_planning',
+            'view_absences',
+            'view_sales_stats',
+            'view_meal_expenses',
+            'view_km_expenses',
+            'view_reports'
+          ]
+        });
+        navigateAfterLogin();
+      } else {
+        setError(data.error || 'Erreur lors de la connexion');
+      }
+    } catch (err) {
+      console.error('Erreur lors de la connexion:', err);
       setError('Erreur de connexion au serveur');
     }
   };
@@ -112,6 +150,7 @@ const Login = () => {
         const userRole = {
           role: data.user.role,
           name: data.user.name,
+          sessionKind: 'site',
           permissions: data.user.permissions || ['view_planning', 'view_absences', 'view_sales_stats', 'view_meal_expenses', 'view_km_expenses']
         };
         login(userRole);
@@ -144,6 +183,7 @@ const Login = () => {
         const userRole = {
           role: data.user.role,
           name: data.user.name,
+          sessionKind: 'site',
           permissions: data.user.permissions || [
             'view_planning',
             'view_absences',
@@ -232,6 +272,11 @@ const Login = () => {
         
         <div className="login-section">
           <h2>Connexion au Planning</h2>
+
+          <div className="employee-space-link">
+            <p>Vous êtes salarié et vous cherchez votre espace personnel (congés, arrêts, documents) ?</p>
+            <a href={`${getSiteBasename()}/salarie-connexion.html`}>Ouvrir mon espace salarié</a>
+          </div>
           
           <div className="password-input">
             <input
@@ -255,6 +300,15 @@ const Login = () => {
               <span className="btn-icon">👑</span>
               Administrateur
             </button>
+
+            <button
+              onClick={handleResponsableLogin}
+              className="login-btn responsable-btn"
+              disabled={!password}
+            >
+              <span className="btn-icon">🧭</span>
+              Responsable
+            </button>
             
             <button 
               onClick={handleEmployeeLogin}
@@ -268,6 +322,7 @@ const Login = () => {
 
           <div className="login-info">
             <p><strong>Administrateur :</strong> Accès complet à toutes les fonctionnalités</p>
+            <p><strong>Responsable :</strong> Menus choisis dans Paramètres</p>
             <p><strong>Salarié :</strong> Accès limité aux fonctions de consultation et saisie</p>
           </div>
 

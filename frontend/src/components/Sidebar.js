@@ -1,8 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth, isEmployeeBridgeSession } from '../contexts/AuthContext';
 import { getApiUrl } from '../config/apiConfig';
-import { isLonguenesseSite, isArrasSite, getSiteKey } from '../config/site';
+import { isLonguenesseSite, isArrasSite, getSiteKey, getSiteBasename } from '../config/site';
 import './Sidebar.css';
 
 const Sidebar = () => {
@@ -62,7 +62,8 @@ const Sidebar = () => {
   });
   const [menuPermissions, setMenuPermissions] = useState([]);
   const location = useLocation();
-  const { user, isAdmin, isEmployee } = useAuth();
+  const { user, isAdmin, isEmployee, isResponsable } = useAuth();
+  const employeeBridge = isEmployeeBridgeSession(user);
 
   // Sous-menus admin (comme Social) — regroupent des entrées retirées du menu plat pour l’admin uniquement
   const PLANNING_MENU_ITEMS = [
@@ -128,6 +129,12 @@ const Sidebar = () => {
 
   // Permissions par défaut en cas d'erreur API
   const getDefaultMenuPermissions = (role) => {
+    if (role === 'responsable') {
+      return getDefaultMenuPermissions('employee').map((item) => ({
+        ...item,
+        isVisibleToResponsable: false
+      }));
+    }
     if (role === 'admin') {
       return [
         { menuId: 'dashboard', isVisibleToAdmin: true, isVisibleToEmployee: false },
@@ -284,6 +291,8 @@ const Sidebar = () => {
                     ? !!def.isVisibleToEmployee
                     : false
                 });
+              } else if (user.role === 'responsable') {
+                merged.push({ ...def, isVisibleToResponsable: false });
               } else {
                 merged.push(def);
               }
@@ -343,8 +352,14 @@ const Sidebar = () => {
   const hasPermission = (menuId) => {
     if (!user) return false;
 
-    // Mérieux / Commande mail : Arras uniquement
-    if (menuId === 'merieux' || menuId === 'commande-mail') return isArrasSite();
+    if (isResponsable() && menuId === 'parameters') return false;
+
+    // Mérieux / Commande mail : Arras uniquement.
+    // L'administrateur et le salarié gardent l'affichage actuel ; le responsable suit la case cochée.
+    if (menuId === 'merieux' || menuId === 'commande-mail') {
+      if (!isArrasSite()) return false;
+      if (!isResponsable()) return true;
+    }
 
     // Frais KM Responsable / Véhicule / Stocks : toujours visibles pour l’admin (évite masquage si permission BDD absente ou désactivée par erreur)
     if (
@@ -360,25 +375,27 @@ const Sidebar = () => {
       return true;
 
     // Nouveau menu salarié : visible tant que l’API n’a pas encore renvoyé la permission
-    if ((menuId === 'planning-imperative' || menuId === 'notes-de-service' || menuId === 'suivi-poste') && !isAdmin()) {
+    if ((menuId === 'planning-imperative' || menuId === 'notes-de-service' || menuId === 'suivi-poste') && isEmployee()) {
       const permission = menuPermissions.find((p) => p.menuId === menuId);
       if (!permission) return true;
     }
+
+    const visibleForRole = (permission) => {
+      if (isAdmin()) return !!permission.isVisibleToAdmin;
+      if (isResponsable()) return !!permission.isVisibleToResponsable;
+      return !!permission.isVisibleToEmployee;
+    };
 
     // Permissions pas encore chargées : éviter menu vide (sous-menus + Véhicule invisibles)
     if (menuPermissions.length === 0) {
       const defaults = getDefaultMenuPermissions(user.role);
       const d = defaults.find((p) => p.menuId === menuId);
-      if (d) {
-        return isAdmin() ? d.isVisibleToAdmin : d.isVisibleToEmployee;
-      }
+      if (d) return visibleForRole(d);
       return false;
     }
 
     const permission = menuPermissions.find((p) => p.menuId === menuId);
-    if (permission) {
-      return isAdmin() ? permission.isVisibleToAdmin : permission.isVisibleToEmployee;
-    }
+    if (permission) return visibleForRole(permission);
 
     // Nouveau menuId pas encore en base : fallback défauts admin uniquement
     if (isAdmin()) {
@@ -399,13 +416,13 @@ const Sidebar = () => {
    */
   const visibleStocksSubitems = filterSubmenuForAdmin(STOCKS_MENU_ITEMS).filter((item) => {
     if (!hasPermission(item.menuId)) return false;
-    if (isEmployee() && item.menuId === 'positive') return false;
+    if ((isEmployee() || isResponsable()) && item.menuId === 'positive') return false;
     return true;
   });
 
   // Filtrer les menus principaux ; pour l’admin, retirer les entrées regroupées (Vente, Paies, Facturation)
   const getFilteredMenuItems = () => {
-    if (!user) return [];
+    if (!user || employeeBridge) return [];
 
     let items = menuItems.filter((item) => !(item.longuenesseOnly && !isLonguenesse));
     items = items.filter((item) => !(item.arrasOnly && isLonguenesse));
@@ -420,7 +437,7 @@ const Sidebar = () => {
 
   // Items du menu Social visibles pour le salarié (affichés individuellement, pas sous un parent)
   const getSocialItemsForEmployee = () => {
-    if (!isEmployee()) return [];
+    if ((!isEmployee() && !isResponsable()) || employeeBridge) return [];
     return SOCIAL_MENU_ITEMS.filter(item => hasPermission(item.menuId));
   };
 
@@ -457,6 +474,12 @@ const Sidebar = () => {
       </div>
       
       <nav className="sidebar-nav">
+        {employeeBridge && (
+          <a className="nav-item" href={`${getSiteBasename()}/employee-dashboard.html`}>
+            <span className="nav-icon">📱</span>
+            <span className="nav-label">Mon espace salarié</span>
+          </a>
+        )}
         {getFilteredMenuItems().map((item) => (
           <Link
             key={item.path}
@@ -500,7 +523,7 @@ const Sidebar = () => {
           </div>
         )}
         {/* Sous-menu Stocks : admin toujours ; salarié si permission menu (ex. Stocks farines — Longuenesse / Arras). */}
-        {(isAdmin() || isEmployee()) && visibleStocksSubitems.length > 0 && (
+        {(isAdmin() || isEmployee() || isResponsable()) && !employeeBridge && visibleStocksSubitems.length > 0 && (
           <div className="nav-group admin-submenu">
             <button
               type="button"
@@ -674,7 +697,7 @@ const Sidebar = () => {
         <div className="user-info">
           {user && (
             <div className="user-role">
-              <span className="user-icon">{isAdmin() ? '👑' : '👤'}</span>
+              <span className="user-icon">{isAdmin() ? '👑' : isResponsable() ? '🧭' : '👤'}</span>
               <span className="user-name">{user.name}</span>
             </div>
           )}

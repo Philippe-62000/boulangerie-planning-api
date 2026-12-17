@@ -3,6 +3,21 @@ import { clearStoredTokens } from '../config/apiConfig';
 
 const AuthContext = createContext();
 
+/** Session ouverte depuis l'espace salarié (suivi de poste), pas depuis le mot de passe du site. */
+export const isEmployeeBridgeSession = (user) => {
+  if (!user || user.role !== 'employee' || user.sessionKind === 'site') return false;
+  if (user.sessionKind === 'employee-bridge') return true;
+  try {
+    const data = JSON.parse(localStorage.getItem('employeeData') || 'null');
+    if (data && data.name && user.name && String(data.name).trim() === String(user.name).trim()) {
+      return true;
+    }
+  } catch {
+    /* session illisible */
+  }
+  return false;
+};
+
 export const useAuth = () => {
   const context = useContext(AuthContext);
   if (!context) {
@@ -42,10 +57,10 @@ export const AuthProvider = ({ children }) => {
     console.log('✅ Utilisateur connecté et sauvegardé');
   };
 
-  const logout = () => {
+  const logout = ({ keepPersonalEmployee = false } = {}) => {
     setUser(null);
     localStorage.removeItem('userRole');
-    clearStoredTokens();
+    clearStoredTokens({ keepPersonalEmployee });
   };
 
   const hasPermission = (permission) => {
@@ -62,6 +77,10 @@ export const AuthProvider = ({ children }) => {
     return user && user.role === 'employee';
   };
 
+  const isResponsable = () => {
+    return user && user.role === 'responsable';
+  };
+
   const value = {
     user,
     login,
@@ -69,6 +88,7 @@ export const AuthProvider = ({ children }) => {
     hasPermission,
     isAdmin,
     isEmployee,
+    isResponsable,
     loading
   };
 
