@@ -123,12 +123,20 @@ function TimePair({ value, onChange, hourRef, emptyOk = false, skipTab = false, 
 }
 
 const emptyEditor = {
-  start1: '08:00',
-  end1: '16:00',
+  start1: '',
+  end1: '',
   start2: '',
   end2: '',
   applyToWeek: false
 };
+
+function dayHasSchedule(day) {
+  if (!day || !day.kind || day.kind === 'empty') return false;
+  if (day.kind === 'shifts') return Array.isArray(day.shifts) && day.shifts.length > 0;
+  if (day.kind === 'code') return String(day.code || '').trim() !== '';
+  if (day.kind === 'hours') return (Number(day.volumeHours) || Number(day.paidHours) || 0) > 0;
+  return true;
+}
 
 function previewPlanningNote(text, max = 140) {
   const value = String(text || '').trim();
@@ -156,7 +164,7 @@ function formatSnapshotOption(item) {
 }
 
 const StaffPlanning = () => {
-  const { user, isAdmin } = useAuth();
+  const { user, isAdmin, isResponsable } = useAuth();
   const current = getISOWeekInfo();
   const [weekNumber, setWeekNumber] = useState(current.weekNumber);
   const [year, setYear] = useState(current.year);
@@ -183,7 +191,7 @@ const StaffPlanning = () => {
   const startHourRef = useRef(null);
 
   const viewingHistory = layer === 'forecast' && !!viewingSnapshot;
-  const canEdit = isAdmin() && !viewingHistory;
+  const canEdit = (isAdmin() || isResponsable()) && !viewingHistory;
   const myEmployeeId = user?.employeeId || user?.id;
   const prevWeek = useMemo(() => addIsoWeeks(weekNumber, year, -1), [weekNumber, year]);
   const nextWeek = useMemo(() => addIsoWeeks(weekNumber, year, 1), [weekNumber, year]);
@@ -341,7 +349,7 @@ const StaffPlanning = () => {
       return;
     }
     setMenu(null);
-    const shifts = day?.shifts || [];
+    const shifts = day?.kind === 'shifts' ? (day.shifts || []) : [];
     setEditor({
       employeeId: row.employeeId,
       employeeName: row.employeeName,
@@ -349,12 +357,14 @@ const StaffPlanning = () => {
       day: dayName,
       date: day?.date,
       currentCode: day?.kind === 'code' ? day.code : '',
+      currentLabel: (cellLabel(day) || '').replace(/\n/g, ' · '),
       planningImperatives: day?.planningImperatives || [],
-      start1: shifts[0]?.startTime || emptyEditor.start1,
-      end1: shifts[0]?.endTime || emptyEditor.end1,
+      start1: shifts[0]?.startTime || '',
+      end1: shifts[0]?.endTime || '',
       start2: shifts[1]?.startTime || '',
       end2: shifts[1]?.endTime || '',
       comment: dayCommentText(day),
+      hadSchedule: dayHasSchedule(day),
       applyToWeek: false
     });
   };
@@ -414,10 +424,34 @@ const StaffPlanning = () => {
 
   const submitEditor = () => {
     if (!editor) return;
-    const start1 = normalizeTime(editor.start1, emptyEditor.start1);
-    const end1 = normalizeTime(editor.end1, emptyEditor.end1);
+    const start1 = normalizeTime(editor.start1, '');
+    const end1 = normalizeTime(editor.end1, '');
     const start2 = normalizeTime(editor.start2, '');
     const end2 = normalizeTime(editor.end2, '');
+    const slot1Empty = !start1 && !end1;
+    const slot2Empty = !start2 && !end2;
+    if ((!slot1Empty && (!start1 || !end1)) || (!slot2Empty && (!start2 || !end2)) || (slot1Empty && !slot2Empty)) {
+      toast.error('Indiquez l’heure de début et l’heure de fin.');
+      return;
+    }
+    const comment = dayCommentText({ comment: editor.comment });
+    if (slot1Empty && slot2Empty) {
+      if (!editor.hadSchedule && !comment) return;
+      if (editor.hadSchedule) {
+        const ok = window.confirm(editor.applyToWeek
+          ? 'Attention, voulez-vous forcer le changement d’horaire sur toute la semaine ?\n\nOK pour appliquer les changements.\nAnnuler pour revenir à la fenêtre.'
+          : 'Attention, voulez-vous forcer le changement d’horaire ?\n\nOK pour appliquer les changements.\nAnnuler pour revenir à la fenêtre.');
+        if (!ok) return;
+      }
+      saveCell({
+        employeeId: editor.employeeId,
+        day: editor.day,
+        cell: { kind: 'empty', comment },
+        applyToWeek: !!editor.applyToWeek,
+        layer
+      });
+      return;
+    }
     const shifts = [{ startTime: start1, endTime: end1 }];
     if (start2 && end2) {
       shifts.push({ startTime: start2, endTime: end2 });
@@ -425,7 +459,7 @@ const StaffPlanning = () => {
     saveCell({
       employeeId: editor.employeeId,
       day: editor.day,
-      cell: { kind: 'shifts', shifts, comment: dayCommentText({ comment: editor.comment }) },
+      cell: { kind: 'shifts', shifts, comment },
       applyToWeek: !!editor.applyToWeek,
       layer
     }, { openNext: true });
@@ -897,7 +931,7 @@ const StaffPlanning = () => {
         >
           Planning réel
         </button>
-        {canEdit && layer === 'forecast' && (
+        {isAdmin() && layer === 'forecast' && (
           <>
             <button type="button" className="btn btn-primary" onClick={() => send()} disabled={weekFinished && (week?.sendCount || 0) === 0}>
               {(week?.sendCount || 0) > 0 ? 'Renvoyer aux salariés' : 'Envoyer aux salariés'}
@@ -905,15 +939,15 @@ const StaffPlanning = () => {
             <button type="button" className="btn btn-secondary" onClick={validate} disabled={weekFinished}>Valider le planning</button>
           </>
         )}
-        {canEdit && layer === 'actual' && actualExists && actualLocked && (
+        {isAdmin() && layer === 'actual' && actualExists && actualLocked && (
           <button type="button" className="btn btn-primary" onClick={() => send({ layer: 'actual' })}>
             Relance signature
           </button>
         )}
-        {canEdit && !actualExists && (
+        {isAdmin() && !actualExists && (
           <button type="button" className="btn btn-secondary" onClick={createActual}>Créer le planning réel</button>
         )}
-        {canEdit && layer === 'actual' && actualExists && !actualLocked && (
+        {isAdmin() && layer === 'actual' && actualExists && !actualLocked && (
           <button type="button" className="btn btn-primary" onClick={validateActual}>Valider le planning réel</button>
         )}
         <button type="button" className="btn btn-secondary" onClick={printPlanning}>Imprimer (affichage magasin)</button>
@@ -1093,7 +1127,7 @@ const StaffPlanning = () => {
                           >
                             Récup {formatRecupBalance(row.recupBalance)}
                           </small>
-                          {canEdit && layer === 'forecast' && ack?.stale && !changeNotified && (
+                          {isAdmin() && layer === 'forecast' && ack?.stale && !changeNotified && (
                             <button
                               type="button"
                               className="sp-notify-btn"
@@ -1287,7 +1321,7 @@ const StaffPlanning = () => {
               </>
             );
           })()}
-          {canEdit && layer === 'forecast' && (week?.acknowledgements || []).some((item) => String(item.employeeId) === String(menu.employeeId) && item.stale && !item.changeNotifiedAt) && (
+          {isAdmin() && layer === 'forecast' && (week?.acknowledgements || []).some((item) => String(item.employeeId) === String(menu.employeeId) && item.stale && !item.changeNotifiedAt) && (
             <button
               type="button"
               onClick={() => send({
@@ -1556,6 +1590,9 @@ const StaffPlanning = () => {
             }}
           >
             <h3>{editor.employeeName} — {editor.day} {formatShortDate(editor.date)}</h3>
+            {editor.currentLabel ? (
+              <p className="sp-modal-help">Horaire actuel : {editor.currentLabel}</p>
+            ) : null}
             {formatPlanningImperative(editor.planningImperatives) && (
               <div className="sp-imperative-banner">
                 <strong>{formatPlanningImperative(editor.planningImperatives)}</strong>
@@ -1567,6 +1604,7 @@ const StaffPlanning = () => {
                 <span className="sp-shift-caption">Créneau 1</span>
                 <div className="sp-time-row">
                   <TimePair
+                    emptyOk
                     hourRef={startHourRef}
                     value={editor.start1}
                     hourLabel="Heure de début"
@@ -1575,6 +1613,7 @@ const StaffPlanning = () => {
                   />
                   <span className="sp-time-arrow" aria-hidden="true">→</span>
                   <TimePair
+                    emptyOk
                     value={editor.end1}
                     hourLabel="Heure de fin"
                     minuteLabel="Minutes de fin"
