@@ -698,6 +698,14 @@ function requireAdmin(req, res) {
   return true;
 }
 
+function requirePlanningEditor(req, res) {
+  if (req.user?.role !== 'admin' && req.user?.role !== 'responsable') {
+    res.status(403).json({ success: false, error: 'Action réservée à l\'administrateur' });
+    return false;
+  }
+  return true;
+}
+
 function todayIsoParis(dateInput = new Date()) {
   return new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Europe/Paris',
@@ -1624,7 +1632,7 @@ const getWeek = async (req, res) => {
 
 const updateCell = async (req, res) => {
   try {
-    if (!requireAdmin(req, res)) return;
+    if (!requirePlanningEditor(req, res)) return;
     const weekNumber = parseInt(req.params.week, 10);
     const year = parseInt(req.params.year, 10);
     const { employeeId, day, cell, applyToWeek, layer } = req.body || {};
@@ -1931,7 +1939,7 @@ const duplicateWeek = async (req, res) => {
 
 const copyWeekRows = async (req, res) => {
   try {
-    if (!requireAdmin(req, res)) return;
+    if (!requirePlanningEditor(req, res)) return;
     const weekNumber = parseInt(req.params.week, 10);
     const year = parseInt(req.params.year, 10);
     if (!weekNumber || !year) {
@@ -1990,7 +1998,7 @@ const copyWeekRows = async (req, res) => {
 
 const swapWeekRows = async (req, res) => {
   try {
-    if (!requireAdmin(req, res)) return;
+    if (!requirePlanningEditor(req, res)) return;
     const weekNumber = parseInt(req.params.week, 10);
     const year = parseInt(req.params.year, 10);
     const employeeIdA = req.body?.employeeIdA || req.body?.employeeId;
@@ -2108,7 +2116,7 @@ const refreshPlanningForSickLeave = (sickLeave) => refreshPlanningForPeriod(sick
 
 const toggleHoliday = async (req, res) => {
   try {
-    if (!requireAdmin(req, res)) return;
+    if (!requirePlanningEditor(req, res)) return;
     const weekNumber = parseInt(req.params.week, 10);
     const year = parseInt(req.params.year, 10);
     const { date, holiday } = req.body || {};
@@ -2160,7 +2168,7 @@ const toggleHoliday = async (req, res) => {
 
 const updateEmployeePlanningNote = async (req, res) => {
   try {
-    if (!requireAdmin(req, res)) return;
+    if (!requirePlanningEditor(req, res)) return;
     const employeeId = String(req.params.employeeId || '');
     if (!employeeId || !mongoose.Types.ObjectId.isValid(employeeId)) {
       return res.status(400).json({ success: false, error: 'Salarié requis' });
@@ -2526,7 +2534,7 @@ const validateActualWeek = async (req, res) => {
 
 const updateRecupHours = async (req, res) => {
   try {
-    if (!requireAdmin(req, res)) return;
+    if (!requirePlanningEditor(req, res)) return;
     const weekNumber = parseInt(req.params.week, 10);
     const year = parseInt(req.params.year, 10);
     const employeeId = req.body?.employeeId;
@@ -2580,7 +2588,7 @@ const updateRecupHours = async (req, res) => {
 
 const reorderEmployees = async (req, res) => {
   try {
-    if (!requireAdmin(req, res)) return;
+    if (!requirePlanningEditor(req, res)) return;
     const doc = await StaffPlanningSettings.getSingleton();
     const employeeOrder = Array.isArray(req.body?.employeeOrder) ? req.body.employeeOrder.map(String) : [];
     const categories = req.body?.categories && typeof req.body.categories === 'object' ? req.body.categories : {};
