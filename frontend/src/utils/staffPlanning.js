@@ -244,16 +244,42 @@ export function formatDayRange(dates = []) {
   return `${fmt(first)} au ${fmt(last)}`;
 }
 
+const TRAINING_MENTION = {
+  examen: "Période d'examen",
+  insitu: 'In Situ Learning'
+};
+
+export function trainingMention(day) {
+  const kind = day?.trainingKind;
+  if (kind === 'examen' || kind === 'insitu') return TRAINING_MENTION[kind];
+  const code = String(day?.code || '').trim().toUpperCase();
+  if (code === 'EXAMEN') return TRAINING_MENTION.examen;
+  if (code === 'INSITU') return TRAINING_MENTION.insitu;
+  return '';
+}
+
 export function cellLabel(day) {
-  if (!day || day.kind === 'empty') return '';
-  if (day.kind === 'code') return day.code || '';
-  if (day.kind === 'hours') return formatHours(day.volumeHours);
+  const mention = trainingMention(day);
+  if (!day || day.kind === 'empty') return mention;
+  if (day.kind === 'code') {
+    const code = String(day.code || '');
+    const upper = code.toUpperCase();
+    if (mention && (upper.startsWith('CFA') || upper === 'EXAMEN' || upper === 'INSITU' || upper === 'REPOS')) {
+      return mention;
+    }
+    return mention && code ? `${code}\n${mention}` : (code || mention);
+  }
+  if (day.kind === 'hours') {
+    const base = formatHours(day.volumeHours);
+    return mention ? `${base}\n${mention}` : base;
+  }
   if (day.kind === 'shifts') {
-    return (day.shifts || [])
+    const base = (day.shifts || [])
       .map((shift) => `${String(shift.startTime).replace(':', 'h')}–${String(shift.endTime).replace(':', 'h')}`)
       .join('\n');
+    return mention ? `${base}\n${mention}` : base;
   }
-  return '';
+  return mention;
 }
 
 export function formatClockShort(value) {
@@ -263,6 +289,18 @@ export function formatClockShort(value) {
   const hour = String(Number.parseInt(h, 10) || 0);
   const minute = String(m || '00').padStart(2, '0');
   return minute === '00' ? `${hour}h` : `${hour}h${minute}`;
+}
+
+export function dayCommentText(day) {
+  return String(day?.comment || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+}
+
+function escapeHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
 }
 
 export function formatPlanningImperative(items) {
@@ -292,9 +330,18 @@ function alertClassForDay(day) {
   return minor ? ' sp-cell-alert sp-cell-alert-minor' : ' sp-cell-alert';
 }
 
+function trainingClass(day) {
+  const kind = day?.trainingKind;
+  const code = String(day?.code || '').toUpperCase();
+  if (kind === 'examen' || code === 'EXAMEN') return ' sp-cell-examen';
+  if (kind === 'insitu' || code === 'INSITU') return ' sp-cell-insitu';
+  return '';
+}
+
 export function cellClass(day) {
   const holiday = day?.isHoliday ? ' sp-cell-holiday-day' : '';
-  if (!day || !day.kind || day.kind === 'empty') return `sp-cell-empty${holiday}`;
+  const training = trainingClass(day);
+  if (!day || !day.kind || day.kind === 'empty') return `sp-cell-empty${training}${holiday}`;
   if (day.kind === 'code') {
     const code = String(day.code || '').toUpperCase();
     let base = 'sp-cell-code';
@@ -303,9 +350,9 @@ export function cellClass(day) {
     else if (code === 'MAL') base = 'sp-cell-code sp-cell-mal';
     else if (code === 'CP') base = 'sp-cell-code sp-cell-cp';
     else if (code === 'ABS') base = 'sp-cell-code sp-cell-abs';
-    return `${base}${alertClassForDay(day)}${holiday}`;
+    return `${base}${training}${alertClassForDay(day)}${holiday}`;
   }
-  return `sp-cell-${day.kind}${alertClassForDay(day)}${holiday}`;
+  return `sp-cell-${day.kind}${training}${alertClassForDay(day)}${holiday}`;
 }
 
 export function collectRowAlerts(rows) {
@@ -427,10 +474,12 @@ export function buildShopPrintHtml({ weekNumber, dates = [], rows = [], holidayD
         : '';
       const shown = dayDisplayHours(day, row.contractedHours);
       const hoursText = shown > 0 ? `<div class="hrs">${formatHours(shown)}</div>` : '';
+      const comment = dayCommentText(day);
+      const commentHtml = comment ? `<div class="day-comment">${escapeHtml(comment)}</div>` : '';
       const minorOver = (day?.alerts || []).some((alert) => alert.type === 'minor_max_day');
       const tdClass = minorOver ? ' class="minor-over"' : '';
       const minorMark = minorOver ? '<div class="minor">Mineur &gt; 8h</div>' : '';
-      return `<td${tdClass}>${label}${hoursText}${minorMark}${pause}</td>`;
+      return `<td${tdClass}>${label}${hoursText}${minorMark}${commentHtml}${pause}</td>`;
     }).join('');
     const weekHours = rowWeekHours(row, true);
     const recup = rowRecupHours(row);
@@ -450,11 +499,12 @@ export function buildShopPrintHtml({ weekNumber, dates = [], rows = [], holidayD
   table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 10px; }
   th, td { border: 1px solid #333; padding: 4px 3px; text-align: center; vertical-align: top; }
   th { background: #f0f0f0; }
-  td { height: 52px; }
+  td { height: auto; min-height: 64px; }
   .sp-print-group th { text-align: left; background: #d9d9d9; height: auto; font-size: 11px; }
   .pause { margin-top: 8px; border-top: 1px dashed #666; padding-top: 3px; font-size: 9px; white-space: nowrap; }
   .pause-none { border-top: none; font-style: italic; }
   .hrs { font-size: 9px; color: #333; }
+  .day-comment { margin-top: 3px; font-size: 10px; font-weight: 700; }
   .minor-over { box-shadow: inset 0 0 0 2px #dc2626; }
   .minor { margin-top: 3px; font-size: 9px; font-weight: 700; color: #b91c1c; }
   .staffing-row th, .staffing-row td { background: #eef2ff; font-weight: 700; height: auto; }
@@ -512,6 +562,7 @@ export function clockToMinutes(value) {
 
 export function isCfaDay(day) {
   if (!day) return false;
+  if (day.trainingKind === 'insitu') return false;
   if (day.isCfa) return true;
   return String(day.code || '').trim().toUpperCase().startsWith('CFA');
 }
@@ -590,7 +641,19 @@ export function flattenGroupedPlanningRows(groups = []) {
   });
 }
 
-export function recapWeeksFromDays(days = [], settings) {
+function recapDayCpHours(day, contractedHours) {
+  if (String(day?.code || '').trim().toUpperCase() !== 'CP') return 0;
+  const stored = Number(day?.cpHours) || 0;
+  return stored > 0 ? stored : cpHoursForContract(contractedHours);
+}
+
+function recapDayPremiumHours(day) {
+  const paid = Number(day?.paidHours) || 0;
+  if (paid <= 0) return 0;
+  return day.day === 'Dimanche' || day.isHoliday || Number(day.holidayHours) > 0 ? paid : 0;
+}
+
+export function recapWeeksFromDays(days = [], settings, contractedHours) {
   const map = new Map();
   (days || []).forEach((day) => {
     if (!day?.date) return;
@@ -605,6 +668,8 @@ export function recapWeeksFromDays(days = [], settings) {
         startDate: day.date,
         endDate: day.date,
         paidHours: 0,
+        cpHours: 0,
+        premiumHours: 0,
         nightHours: 0,
         sickDays: 0
       });
@@ -613,6 +678,8 @@ export function recapWeeksFromDays(days = [], settings) {
     if (day.date < week.startDate) week.startDate = day.date;
     if (day.date > week.endDate) week.endDate = day.date;
     week.paidHours += Number(day.paidHours) || 0;
+    week.cpHours += recapDayCpHours(day, contractedHours);
+    week.premiumHours += recapDayPremiumHours(day);
     week.nightHours += Number(day.nightHours) || 0;
     week.sickDays += Number(day.sickDays) || 0;
   });
@@ -620,9 +687,13 @@ export function recapWeeksFromDays(days = [], settings) {
     .sort((a, b) => String(a.startDate).localeCompare(String(b.startDate)))
     .map((week) => {
       const overtime = overtimeFromPaid(week.paidHours, settings);
+      const worked = minutesFromHours(week.paidHours);
+      const cp = minutesFromHours(week.cpHours);
       return {
         ...week,
-        paidHours: minutesFromHours(week.paidHours) / 60,
+        paidHours: (worked + cp) / 60,
+        cpHours: cp / 60,
+        premiumHours: minutesFromHours(week.premiumHours) / 60,
         nightHours: minutesFromHours(week.nightHours) / 60,
         ot25: overtime.ot25,
         ot50: overtime.ot50
@@ -757,6 +828,116 @@ export function openPrintHtml(html) {
   return true;
 }
 
+function sheetClock(shift, key) {
+  return formatClockShort(shift?.[key] || '');
+}
+
+function sumSheetHours(weeks, pick) {
+  return (weeks || []).reduce((sum, week) => sum + minutesFromHours(pick(week)), 0) / 60;
+}
+
+function presenceWeekHtml(week, contractedHours) {
+  const rows = (week.days || []).map((day) => {
+    const first = (day.shifts || [])[0] || {};
+    const second = (day.shifts || [])[1] || {};
+    const code = day.kind === 'code' ? (day.code || '') : '';
+    const shown = dayDisplayHours(day, contractedHours);
+    return `<tr class="${day.inMonth ? '' : 'out'}">
+      <td>${day.day || ''}${day.inMonth ? '' : ' *'}</td>
+      <td>${formatShortDate(day.date)}</td>
+      <td>${sheetClock(first, 'startTime')}</td>
+      <td>${sheetClock(first, 'endTime')}</td>
+      <td>${sheetClock(second, 'startTime')}</td>
+      <td>${sheetClock(second, 'endTime')}</td>
+      <td>${code}</td>
+      <td>${formatHours(shown)}</td>
+    </tr>`;
+  }).join('');
+  const counterParts = [];
+  if (Number(week.counterTaken) > 0) counterParts.push(`pris ${formatHours(week.counterTaken)}`);
+  if (Number(week.counterAdded) > 0) counterParts.push(`mis ${formatHours(week.counterAdded)}`);
+  const counterLabel = counterParts.length ? counterParts.join(', ') : '0h';
+  const absenceLabel = week.mondayInMonth ? formatHours(week.absenceHours) : '—';
+  return `<h2>Semaine ${week.weekNumber}</h2>
+    <table class="sheet">
+      <thead><tr><th>Jour</th><th>Date</th><th>Début 1</th><th>Fin 1</th><th>Début 2</th><th>Fin 2</th><th>Code</th><th>Heures</th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table>
+    <p class="week-sum">Réalisé ${formatHours(week.realisedHours)} · Compteur ${counterLabel} · Payé ${formatHours(week.paidHours)} · Absences ${absenceLabel} · Nuit ${formatHours(week.nightHours)} · Dimanche ${formatHours(week.sundayHours)} · J. férié ${formatHours(week.holidayHours)} · HS 25% ${formatHours(week.ot25)} · HS 50% ${formatHours(week.ot50)}</p>`;
+}
+
+function presenceSheetHtml(employee) {
+  const weeks = employee.sheetWeeks || [];
+  const realised = sumSheetHours(weeks, (week) => week.realisedHours);
+  const taken = sumSheetHours(weeks, (week) => week.counterTaken);
+  const added = sumSheetHours(weeks, (week) => week.counterAdded);
+  const paid = sumSheetHours(weeks, (week) => week.paidHours);
+  const sunday = sumSheetHours(weeks, (week) => week.sundayHours);
+  const holiday = sumSheetHours(weeks, (week) => week.holidayHours);
+  const night = sumSheetHours(weeks, (week) => week.nightHours);
+  const ot25 = sumSheetHours(weeks, (week) => week.ot25);
+  const ot50 = sumSheetHours(weeks, (week) => week.ot50);
+  const absences = sumSheetHours(weeks, (week) => week.absenceHours);
+  const sickDays = weeks.reduce((sum, week) => sum + (Number(week.sickDays) || 0), 0);
+  const blocks = weeks.map((week) => presenceWeekHtml(week, employee.contractedHours)).join('');
+  return {
+    meta: `Contrat ${formatHours(employee.contractedHours)} · Réalisé ${formatHours(realised)} · Mis au compteur ${formatHours(added)} · Pris du compteur ${formatHours(taken)} · Payé ${formatHours(paid)} · Dimanche ${formatHours(sunday)} · J. férié ${formatHours(holiday)} · Nuit ${formatHours(night)} · HS 25% ${formatHours(ot25)} · HS 50% ${formatHours(ot50)} · Absences ${formatHours(absences)} · Maladie ${sickDays} j`,
+    body: blocks || '<p>Aucune heure ce mois</p>'
+  };
+}
+
+function legacyRecapHtml(employee, settings) {
+  const dayRows = (employee.days || []).map((day) => {
+    const label = (cellLabel(day) || '—').replace(/\n/g, '<br>');
+    const shown = dayDisplayHours(day, employee.contractedHours) || day.paidHours;
+    const premiumMark = recapDayPremiumHours(day) > 0 ? ' majoré' : '';
+    return `<tr><td>${formatShortDate(day.date)} ${day.day || ''}</td><td>${label}</td><td>${formatHours(shown)}${premiumMark}</td></tr>`;
+  }).join('');
+  const weeks = (employee.weeks && employee.weeks.length)
+    ? employee.weeks
+    : recapWeeksFromDays(employee.days, settings, employee.contractedHours);
+  const weekRows = weeks.map((week) => {
+    const period = week.startDate === week.endDate
+      ? formatShortDate(week.startDate)
+      : `${formatShortDate(week.startDate)} – ${formatShortDate(week.endDate)}`;
+    const counterHours = Number(week.counterHours) || 0;
+    const paidLabel = counterHours > 0
+      ? `${formatHours(week.paidHours)} (dont ${formatHours(counterHours)} de compteur)`
+      : formatHours(week.paidHours);
+    return `<tr>
+      <td>S${week.weekNumber}</td>
+      <td>${period}</td>
+      <td>${paidLabel}</td>
+      <td>${formatHours(week.premiumHours)}</td>
+      <td>${formatHours(week.nightHours)}</td>
+      <td>${formatHours(week.ot25)}</td>
+      <td>${formatHours(week.ot50)}</td>
+      <td>${week.sickDays || 0} j</td>
+    </tr>`;
+  }).join('');
+  const weekTable = weeks.length
+    ? `<h2>Récapitulatif par semaine</h2>
+    <table class="week-recap">
+      <thead><tr><th>Semaine</th><th>Période</th><th>Payé</th><th>Majoré</th><th>Nuit</th><th>HS 25%</th><th>HS 50%</th><th>Maladie</th></tr></thead>
+      <tbody>${weekRows}</tbody>
+    </table>`
+    : '';
+  const premiumTotal = Number(employee.premiumHours) || 0;
+  const premiumMeta = premiumTotal > 0 ? ` · Majoré ${formatHours(premiumTotal)}` : '';
+  const summedMinutes = (pick) => weeks.reduce((sum, week) => sum + minutesFromHours(pick(week)), 0);
+  const ot25Total = weeks.length ? summedMinutes((week) => week.ot25) / 60 : employee.ot25;
+  const ot50Total = weeks.length ? summedMinutes((week) => week.ot50) / 60 : employee.ot50;
+  return {
+    meta: `Contrat ${formatHours(employee.contractedHours)} · Payé ${formatHours(employee.paidHours)}${premiumMeta} · Nuit ${formatHours(employee.nightHours)} · HS 25% ${formatHours(ot25Total)} · HS 50% ${formatHours(ot50Total)} · Maladie ${employee.sickDays || 0} j`,
+    body: `${weekTable}
+      <h2>Détail par jour</h2>
+      <table>
+        <thead><tr><th>Jour</th><th>Horaire</th><th>Heures</th></tr></thead>
+        <tbody>${dayRows || '<tr><td colspan="3">Aucune heure ce mois</td></tr>'}</tbody>
+      </table>`
+  };
+}
+
 export function buildMonthRecapPages({
   monthLabel,
   year,
@@ -767,44 +948,18 @@ export function buildMonthRecapPages({
   expensesByName = {}
 }) {
   const pages = (employees || []).map((employee) => {
-    const dayRows = (employee.days || []).map((day) => {
-      const label = (cellLabel(day) || '—').replace(/\n/g, '<br>');
-      return `<tr><td>${formatShortDate(day.date)} ${day.day || ''}</td><td>${label}</td><td>${formatHours(dayDisplayHours(day, employee.contractedHours) || day.paidHours)}</td></tr>`;
-    }).join('');
-    const weeks = (employee.weeks && employee.weeks.length)
-      ? employee.weeks
-      : recapWeeksFromDays(employee.days, settings);
-    const weekRows = weeks.map((week) => {
-      const period = week.startDate === week.endDate
-        ? formatShortDate(week.startDate)
-        : `${formatShortDate(week.startDate)} – ${formatShortDate(week.endDate)}`;
-      return `<tr>
-        <td>S${week.weekNumber}</td>
-        <td>${period}</td>
-        <td>${formatHours(week.paidHours)}</td>
-        <td>${formatHours(week.nightHours)}</td>
-        <td>${formatHours(week.ot25)}</td>
-        <td>${formatHours(week.ot50)}</td>
-        <td>${week.sickDays || 0} j</td>
-      </tr>`;
-    }).join('');
-    const weekTable = weeks.length
-      ? `<h2>Récapitulatif par semaine</h2>
-      <table class="week-recap">
-        <thead><tr><th>Semaine</th><th>Période</th><th>Payé</th><th>Nuit</th><th>HS 25%</th><th>HS 50%</th><th>Maladie</th></tr></thead>
-        <tbody>${weekRows}</tbody>
-      </table>`
-      : '';
+    const sheet = (employee.sheetWeeks || []).length
+      ? presenceSheetHtml(employee)
+      : legacyRecapHtml(employee, settings);
     const expense = lookupRecapExpense(employee, expensesById, expensesByName);
     return `<section class="page">
       <h1>${employee.employeeName || ''}</h1>
-      <p class="recap-meta">${monthLabel} · Contrat ${formatHours(employee.contractedHours)} · Payé ${formatHours(employee.paidHours)} · Nuit ${formatHours(employee.nightHours)} · HS 25% ${formatHours(employee.ot25)} · HS 50% ${formatHours(employee.ot50)} · Maladie ${employee.sickDays || 0} j</p>
-      ${weekTable}
-      <h2>Détail par jour</h2>
-      <table>
-        <thead><tr><th>Jour</th><th>Horaire</th><th>Heures</th></tr></thead>
-        <tbody>${dayRows || '<tr><td colspan="3">Aucune heure ce mois</td></tr>'}</tbody>
-      </table>
+      <p class="recap-meta">${monthLabel} · ${sheet.meta}</p>
+      ${sheet.body}
+      <div class="signs">
+        <div><div>Signature du salarié</div><div class="sign-box"></div></div>
+        <div><div>Visa du responsable</div><div class="sign-box"></div></div>
+      </div>
       ${buildExpenseLineHtml(expense)}
     </section>`;
   }).join('');
@@ -812,16 +967,21 @@ export function buildMonthRecapPages({
   .month-recap-print .page { page-break-after: always; display: flex; flex-direction: column; min-height: 258mm; }
   .month-recap-print .page:last-child { page-break-after: auto; }
   .month-recap-print h1 { font-size: 18px; margin: 0 0 8px; }
-  .month-recap-print h2 { font-size: 14px; margin: 14px 0 8px; }
-  .month-recap-print .recap-meta { font-size: 16px; font-weight: 700; line-height: 1.35; margin: 0 0 12px; }
-  .month-recap-print p { font-size: 12px; margin: 0 0 10px; }
-  .month-recap-print table { width: 100%; border-collapse: collapse; font-size: 12px; }
-  .month-recap-print th, .month-recap-print td { border: 1px solid #333; padding: 5px 6px; }
+  .month-recap-print h2 { font-size: 13px; margin: 10px 0 4px; }
+  .month-recap-print .recap-meta { font-size: 12px; font-weight: 700; line-height: 1.4; margin: 0 0 8px; }
+  .month-recap-print .hint, .month-recap-print .legend { font-size: 11px; margin: 0 0 8px; }
+  .month-recap-print p { font-size: 11px; margin: 0 0 8px; }
+  .month-recap-print table { width: 100%; border-collapse: collapse; font-size: 11px; }
+  .month-recap-print th, .month-recap-print td { border: 1px solid #333; padding: 2px 4px; text-align: center; }
   .month-recap-print th { background: #f0f0f0; }
+  .month-recap-print tr.out td { color: #777; background: #f4f4f4; }
+  .month-recap-print .week-sum { margin: 3px 0 8px; }
   .month-recap-print .week-recap { margin-bottom: 4px; }
-  .month-recap-print .expense-line { margin-top: auto; padding-top: 16px; page-break-inside: avoid; }
+  .month-recap-print .signs { display: flex; gap: 32px; margin-top: 14px; page-break-inside: avoid; }
+  .month-recap-print .sign-box { width: 220px; height: 42px; border-bottom: 1px solid #333; margin-top: 6px; }
+  .month-recap-print .expense-line { margin-top: auto; padding-top: 12px; page-break-inside: avoid; }
   .month-recap-print .expense-line h2 { margin-top: 0; }
-  .month-recap-print .recap-title { page-break-before: always; font-size: 22px; margin: 0 0 16px; }`;
+  .month-recap-print .recap-title { page-break-before: always; font-size: 22px; margin: 0 0 8px; }`;
   return { monthLabel, year, month, pages, styles };
 }
 
@@ -838,8 +998,10 @@ export function buildMonthRecapHtml(data) {
 
 export function buildMonthRecapPrintFragment(data) {
   const { monthLabel, pages, styles } = buildMonthRecapPages(data);
+  const nightStart = formatClockShort(data?.nightStart || '20:00');
+  const nightEnd = formatClockShort(data?.nightEnd || '06:00');
   return {
     styles,
-    html: `<div class="month-recap-print"><h2 class="recap-title">Récapitulatif mensuel des horaires — ${monthLabel || ''}</h2>${pages}</div>`
+    html: `<div class="month-recap-print"><h2 class="recap-title">Feuille de présence — ${monthLabel || ''}</h2><p class="hint">Les jours marqués * sont hors du mois : ils sont affichés pour lire la semaine, et ne comptent pas dans les totaux. Les absences et les heures supplémentaires d’une semaine sont rattachées au mois du lundi. Nuit comptée de ${nightStart} à ${nightEnd}. Un dimanche férié est compté en dimanche.</p><p class="legend">Codes : REPOS repos · CFA, CFA7, CFA8 formation · CP congé payé · MAL maladie · ABS absence</p>${pages}</div>`
   };
 }

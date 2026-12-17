@@ -221,7 +221,8 @@
 .sp-cell-hours,
 .sp-cell-holiday-hint,
 .sp-pause-line,
-.sp-cell-imperative {
+.sp-cell-imperative,
+.sp-cell-comment {
   position: relative;
   z-index: 1;
 }
@@ -397,6 +398,8 @@
 .sp-cell-empty { color: #9aa3ad; }
 .sp-cell-repos { background: #f3f4f6; color: #4b5563; }
 .sp-cell-cfa { background: #eff6ff; color: #1d4ed8; }
+.sp-cell-examen { background: #eef0ff; color: #2436b0; }
+.sp-cell-insitu { background: #e7f6ee; color: #146c3a; }
 .sp-cell-mal { background: #fef2f2; color: #b91c1c; }
 .sp-cell-cp { background: #ecfdf5; color: #047857; }
 .sp-cell-abs { background: #fff7ed; color: #c2410c; }
@@ -780,6 +783,14 @@
   padding: 0.12rem 0.28rem;
 }
 
+.sp-cell-comment {
+  margin-top: 0.2rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 1.2;
+  color: #1e3a8a;
+}
+
 .sp-imperative-banner {
   display: flex;
   flex-direction: column;
@@ -998,7 +1009,8 @@
   }
 
   .sp-cell {
-    height: 52px;
+    height: auto;
+    min-height: 64px;
   }
 
   .sp-staffing-row td {
@@ -1049,7 +1061,8 @@
     display: none;
   }
 
-  .sp-cell-holiday-hint {
+  .sp-cell-holiday-hint,
+  .sp-cell-comment {
     color: #000;
   }
 

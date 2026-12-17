@@ -40,6 +40,22 @@ export const getTokenStorageSuffix = () => {
 /** Récupère le token pour le site actuel */
 export const getStoredToken = () => {
   const s = getTokenStorageSuffix();
+  let role = '';
+  try {
+    role = JSON.parse(localStorage.getItem('userRole') || '{}')?.role || '';
+  } catch {
+    role = '';
+  }
+  // Espace salarié (employee-dashboard) : le jeton nominatif prime sur une session admin du même navigateur.
+  if (role === 'employee') {
+    return (
+      localStorage.getItem(`employeeToken${s}`) ||
+      localStorage.getItem('employeeToken') ||
+      localStorage.getItem(`token${s}`) ||
+      localStorage.getItem('token') ||
+      null
+    );
+  }
   return (
     localStorage.getItem(`token${s}`) ||
     localStorage.getItem(`adminToken${s}`) ||
@@ -67,11 +83,14 @@ export const setStoredEmployeeToken = (token) => {
   localStorage.setItem(`employeeToken${s}`, token);
 };
 
-/** Supprime tous les tokens du site actuel */
-export const clearStoredTokens = () => {
+/** Supprime les tokens du site. L'espace salarié individuel (employeeToken sans suffixe) peut être conservé. */
+export const clearStoredTokens = ({ keepPersonalEmployee = false } = {}) => {
   const s = getTokenStorageSuffix();
   ['token', 'adminToken', 'managerToken', 'employeeToken'].forEach((key) => {
     localStorage.removeItem(`${key}${s}`);
-    localStorage.removeItem(key); // ancien format
   });
+  ['token', 'adminToken', 'managerToken'].forEach((key) => {
+    localStorage.removeItem(key);
+  });
+  if (!keepPersonalEmployee) localStorage.removeItem('employeeToken');
 };

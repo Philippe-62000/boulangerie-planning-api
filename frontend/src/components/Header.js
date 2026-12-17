@@ -1,14 +1,19 @@
 import React, { useState, useEffect } from 'react';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth, isEmployeeBridgeSession } from '../contexts/AuthContext';
+import { getSiteBasename } from '../config/site';
 import api from '../services/api';
 import './Header.css';
 
 const Header = () => {
-  const { user, logout, isAdmin } = useAuth();
+  const { user, logout, isAdmin, isResponsable } = useAuth();
   const [siteName, setSiteName] = useState('');
 
   const handleLogout = () => {
-    logout();
+    const bridge = isEmployeeBridgeSession(user);
+    logout({ keepPersonalEmployee: bridge });
+    if (bridge) {
+      window.location.replace(`${getSiteBasename()}/employee-dashboard.html`);
+    }
   };
 
   useEffect(() => {
@@ -39,9 +44,9 @@ const Header = () => {
           {user && (
             <div className="user-info">
               <div className="user-details">
-                <span className="user-icon">{isAdmin() ? '👑' : '👤'}</span>
+                <span className="user-icon">{isAdmin() ? '👑' : isResponsable() ? '🧭' : '👤'}</span>
                 <span className="user-name">{user.name}</span>
-                <span className="user-role">({user.role === 'admin' ? 'Administrateur' : 'Salarié'})</span>
+                <span className="user-role">({isAdmin() ? 'Administrateur' : isResponsable() ? 'Responsable' : 'Salarié'})</span>
               </div>
               <button 
                 onClick={handleLogout}

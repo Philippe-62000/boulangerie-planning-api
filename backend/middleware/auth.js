@@ -26,8 +26,8 @@ const authenticateEmployee = async (req, res, next) => {
       id: decoded.id 
     });
     
-    // Accepter à la fois 'employee' et 'admin' pour compatibilité
-    if (decoded.role !== 'employee' && decoded.role !== 'admin') {
+    // Compte site : salarié, responsable ou administrateur
+    if (decoded.role !== 'employee' && decoded.role !== 'admin' && decoded.role !== 'responsable') {
       console.log('❌ Rôle non autorisé:', decoded.role);
       return res.status(403).json({
         success: false,
@@ -69,11 +69,13 @@ const authenticateEmployee = async (req, res, next) => {
       email: decoded.email,
       name: decoded.name,
       role: decoded.role,
-      employeeId: decoded.role === 'admin' ? null : (employeeId || userId)
+      // employeeId = fiche Employee si présent ; sinon userId (token générique React « salarié »)
+      // Le compte Responsable est un accès site, comme l'administrateur : pas une fiche salarié.
+      employeeId: decoded.role === 'admin' || decoded.role === 'responsable' ? null : (employeeId || userId)
     };
     req.saleCode = typeof decoded.saleCode === 'string' ? decoded.saleCode : undefined;
 
-    req.employeeId = decoded.role === 'admin' ? null : (employeeId || userId);
+    req.employeeId = decoded.role === 'admin' || decoded.role === 'responsable' ? null : (employeeId || userId);
     req.employeeEmail = decoded.email;
     req.employeeName = decoded.name;
 

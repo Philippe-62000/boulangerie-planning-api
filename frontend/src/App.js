@@ -1,7 +1,7 @@
 import React, { useEffect } from 'react';
-import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
+import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import './App.css';
-import { AuthProvider, useAuth } from './contexts/AuthContext';
+import { AuthProvider, useAuth, isEmployeeBridgeSession } from './contexts/AuthContext';
 import Header from './components/Header';
 import Sidebar from './components/Sidebar';
 import ProtectedRoute from './components/ProtectedRoute';
@@ -59,6 +59,7 @@ import MessageVente from './pages/MessageVente';
 import MessageVenteHub from './pages/MessageVenteHub';
 import ServiceNotesAdmin from './pages/ServiceNotesAdmin';
 import ServiceNotesEmployee from './pages/ServiceNotesEmployee';
+import WorkPostFollowup from './pages/WorkPostFollowup';
 import ServiceNoteGate from './components/ServiceNoteGate';
 import MerieuxDocuments from './pages/MerieuxDocuments';
 import CommandeMail from './pages/CommandeMail';
@@ -67,6 +68,7 @@ import { getSiteBasename } from './config/site';
 
 const AppContent = () => {
   const { user, loading } = useAuth();
+  const location = useLocation();
 
   // Éviter le flash Login au refresh : attendre le chargement du user depuis localStorage
   if (loading) {
@@ -76,6 +78,26 @@ const AppContent = () => {
       </div>
     );
   }
+
+  const base = getSiteBasename();
+  const browserPath = window.location.pathname || '';
+  if (/salarie-connexion/i.test(browserPath) && !/salarie-connexion\.html$/i.test(browserPath)) {
+    window.location.replace(`${base}/salarie-connexion.html${window.location.search}`);
+    return <div style={{ padding: 40, textAlign: 'center' }}>Ouverture de l’espace salarié…</div>;
+  }
+  if (/employee-dashboard/i.test(browserPath) && !/employee-dashboard\.html$/i.test(browserPath)) {
+    window.location.replace(`${base}/employee-dashboard.html${window.location.search}`);
+    return <div style={{ padding: 40, textAlign: 'center' }}>Ouverture de l’espace salarié…</div>;
+  }
+
+  if (user && isEmployeeBridgeSession(user)) {
+    const onBridgePage = location.pathname === '/suivi-poste' || location.pathname.startsWith('/suivi-poste/');
+    if (!onBridgePage) {
+      window.location.replace(`${base}/employee-dashboard.html`);
+      return <div style={{ padding: 40, textAlign: 'center' }}>Retour à votre espace salarié…</div>;
+    }
+  }
+
   if (!user) {
     return <Login />;
   }
@@ -146,8 +168,10 @@ const AppContent = () => {
               </ProtectedRoute>
             } />
             <Route path="/message-vente/diffuser" element={
-              <ProtectedRoute adminOnly={true}>
-                <ServiceNotesAdmin />
+              <ProtectedRoute>
+                <MenuPermissionGate menuId="message-vente">
+                  <ServiceNotesAdmin />
+                </MenuPermissionGate>
               </ProtectedRoute>
             } />
             <Route path="/notes-de-service" element={
@@ -155,6 +179,11 @@ const AppContent = () => {
                 <MenuPermissionGate menuId="notes-de-service">
                   <ServiceNotesEmployee />
                 </MenuPermissionGate>
+              </ProtectedRoute>
+            } />
+            <Route path="/suivi-poste" element={
+              <ProtectedRoute>
+                <WorkPostFollowup />
               </ProtectedRoute>
             } />
             <Route path="/absences" element={
@@ -267,13 +296,17 @@ const AppContent = () => {
             <Route path="/sick-leave-upload" element={<SickLeaveUploadStandalone />} />
             <Route path="/plan/sick-leave-upload" element={<SickLeaveUploadStandalone />} />
             <Route path="/sick-leave-management" element={
-              <ProtectedRoute adminOnly={true}>
-                <SickLeaveAdmin />
+              <ProtectedRoute>
+                <MenuPermissionGate menuId="sick-leave-management">
+                  <SickLeaveAdmin />
+                </MenuPermissionGate>
               </ProtectedRoute>
             } />
             <Route path="/vacation-management" element={
-              <ProtectedRoute adminOnly={true}>
-                <VacationRequestAdmin />
+              <ProtectedRoute>
+                <MenuPermissionGate menuId="vacation-management">
+                  <VacationRequestAdmin />
+                </MenuPermissionGate>
               </ProtectedRoute>
             } />
             <Route path="/vacation-planning" element={
@@ -307,13 +340,17 @@ const AppContent = () => {
               </ProtectedRoute>
             } />
             <Route path="/primes" element={
-              <ProtectedRoute adminOnly={true}>
-                <Primes />
+              <ProtectedRoute>
+                <MenuPermissionGate menuId="primes">
+                  <Primes />
+                </MenuPermissionGate>
               </ProtectedRoute>
             } />
             <Route path="/mutuelle-management" element={
-              <ProtectedRoute adminOnly={true}>
-                <MutuelleManagement />
+              <ProtectedRoute>
+                <MenuPermissionGate menuId="mutuelle-management">
+                  <MutuelleManagement />
+                </MenuPermissionGate>
               </ProtectedRoute>
             } />
             <Route path="/ambassadeur" element={
@@ -337,8 +374,10 @@ const AppContent = () => {
               </ProtectedRoute>
             } />
             <Route path="/frais-km-responsable" element={
-              <ProtectedRoute adminOnly={true}>
-                <ResponsableKmExpenses />
+              <ProtectedRoute>
+                <MenuPermissionGate menuId="frais-km-responsable">
+                  <ResponsableKmExpenses />
+                </MenuPermissionGate>
               </ProtectedRoute>
             } />
             <Route path="/plateaux-repas" element={
@@ -347,18 +386,24 @@ const AppContent = () => {
               </ProtectedRoute>
             } />
             <Route path="/chorus" element={
-              <ProtectedRoute adminOnly={true}>
-                <Chorus />
+              <ProtectedRoute>
+                <MenuPermissionGate menuId="chorus">
+                  <Chorus />
+                </MenuPermissionGate>
               </ProtectedRoute>
             } />
             <Route path="/vehicle" element={
-              <ProtectedRoute adminOnly={true}>
-                <Vehicle />
+              <ProtectedRoute>
+                <MenuPermissionGate menuId="vehicle">
+                  <Vehicle />
+                </MenuPermissionGate>
               </ProtectedRoute>
             } />
             <Route path="/compte-client-depots" element={
-              <ProtectedRoute adminOnly={true}>
-                <CompteClientDepots />
+              <ProtectedRoute>
+                <MenuPermissionGate menuId="compte-client-depots">
+                  <CompteClientDepots />
+                </MenuPermissionGate>
               </ProtectedRoute>
             } />
           </Routes>

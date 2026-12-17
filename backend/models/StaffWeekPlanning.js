@@ -34,6 +34,7 @@ const daySchema = new mongoose.Schema({
   holidayHours: { type: Number, default: 0 },
   deductedBreakMinutes: { type: Number, default: 0 },
   isHoliday: { type: Boolean, default: false },
+  comment: { type: String, default: '', maxlength: 40 },
   alerts: { type: [alertSchema], default: [] }
 }, { _id: false });
 

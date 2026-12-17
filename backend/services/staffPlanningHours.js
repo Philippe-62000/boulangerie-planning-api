@@ -153,6 +153,16 @@ function normalizeShifts(shifts) {
     .slice(0, 2);
 }
 
+function dayNightHours(day, settings) {
+  if (!day || day.kind !== 'shifts') return 0;
+  const nightStart = settings?.nightStart || '20:00';
+  const nightEnd = settings?.nightEnd || '06:00';
+  const minutes = normalizeShifts(day.shifts).reduce((sum, shift) => (
+    sum + minutesInNight(shift.startTime, shift.endTime, nightStart, nightEnd)
+  ), 0);
+  return hoursFromMinutes(minutes);
+}
+
 function computeShifts(shifts, settings) {
   const cleaned = normalizeShifts(shifts);
   const breakThreshold = Math.round((settings.breakThresholdHours ?? 5) * 60);
@@ -218,6 +228,10 @@ function computeShifts(shifts, settings) {
   };
 }
 
+function sanitizeDayComment(value) {
+  return String(value || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+}
+
 function emptyDay(day, date) {
   return {
     day,
@@ -235,6 +249,7 @@ function emptyDay(day, date) {
     holidayHours: 0,
     deductedBreakMinutes: 0,
     isHoliday: false,
+    comment: '',
     alerts: []
   };
 }
@@ -319,6 +334,7 @@ function findWord(settings, code) {
 
 function computeDay(input, dayMeta, settings, contractedHours) {
   const base = emptyDay(dayMeta.day, dayMeta.date);
+  base.comment = sanitizeDayComment(input?.comment);
   const kind = input?.kind || 'empty';
 
   if (kind === 'code') {
@@ -548,7 +564,20 @@ function overtimeFromPaid(paidHours, settings) {
   };
 }
 
-function recapWeeksFromDays(days, settings) {
+function dayCpHours(day, contractedHours) {
+  if (normalizedCode(day?.code) !== 'CP') return 0;
+  const stored = Number(day?.cpHours) || 0;
+  return stored > 0 ? stored : cpHoursForContract(contractedHours);
+}
+
+function dayPremiumHours(day) {
+  const paid = Number(day?.paidHours) || 0;
+  if (paid <= 0) return 0;
+  if (day.day === 'Dimanche' || day.isHoliday || Number(day.holidayHours) > 0) return paid;
+  return 0;
+}
+
+function recapWeeksFromDays(days, settings, contractedHours) {
   const map = new Map();
   (days || []).forEach((day) => {
     if (!day?.date) return;
@@ -563,6 +592,8 @@ function recapWeeksFromDays(days, settings) {
         startDate: day.date,
         endDate: day.date,
         paidHours: 0,
+        cpHours: 0,
+        premiumHours: 0,
         nightHours: 0,
         sickDays: 0
       });
@@ -571,6 +602,8 @@ function recapWeeksFromDays(days, settings) {
     if (day.date < week.startDate) week.startDate = day.date;
     if (day.date > week.endDate) week.endDate = day.date;
     week.paidHours += Number(day.paidHours) || 0;
+    week.cpHours += dayCpHours(day, contractedHours);
+    week.premiumHours += dayPremiumHours(day);
     week.nightHours += Number(day.nightHours) || 0;
     week.sickDays += Number(day.sickDays) || 0;
   });
@@ -581,6 +614,8 @@ function recapWeeksFromDays(days, settings) {
       return {
         ...week,
         paidHours: hoursFromMinutes(minutesFromHours(week.paidHours)),
+        cpHours: hoursFromMinutes(minutesFromHours(week.cpHours)),
+        premiumHours: hoursFromMinutes(minutesFromHours(week.premiumHours)),
         nightHours: hoursFromMinutes(minutesFromHours(week.nightHours)),
         ot25: overtime.ot25,
         ot50: overtime.ot50
@@ -605,16 +640,17 @@ function withHolidayHours(days, holidayDates = []) {
 function refreshDayComputation(day, settings, contractedHours) {
   const plain = plainDay(day) || {};
   const meta = { day: plain.day, date: plain.date };
+  const comment = plain.comment || '';
   if (plain.kind === 'shifts') {
-    return computeDay({ kind: 'shifts', shifts: plain.shifts }, meta, settings, contractedHours);
+    return computeDay({ kind: 'shifts', shifts: plain.shifts, comment }, meta, settings, contractedHours);
   }
   if (plain.kind === 'code') {
-    return computeDay({ kind: 'code', code: plain.code }, meta, settings, contractedHours);
+    return computeDay({ kind: 'code', code: plain.code, comment }, meta, settings, contractedHours);
   }
   if (plain.kind === 'hours') {
-    return computeDay({ kind: 'hours', volumeHours: plain.volumeHours }, meta, settings, contractedHours);
+    return computeDay({ kind: 'hours', volumeHours: plain.volumeHours, comment }, meta, settings, contractedHours);
   }
-  return emptyDay(meta.day, meta.date);
+  return computeDay({ kind: 'empty', comment }, meta, settings, contractedHours);
 }
 
 function withCpHours(days, settings, contractedHours) {
@@ -685,7 +721,7 @@ function defaultSettings() {
     maxDayHours: 10,
     minRestHours: 11,
     maxSplitGapHours: 3,
-    nightStart: '21:00',
+    nightStart: '20:00',
     nightEnd: '06:00',
     ot25FromHour: 36,
     ot25ToHour: 43,
@@ -709,6 +745,7 @@ module.exports = {
   weekDates,
   normalizeShifts,
   computeDay,
+  sanitizeDayComment,
   cpHoursForContract,
   emptyDay,
   plainDay,
@@ -728,6 +765,9 @@ module.exports = {
   withHolidayHours,
   summarizeDays,
   overtimeFromPaid,
+  dayCpHours,
+  dayPremiumHours,
+  dayNightHours,
   recapWeeksFromDays,
   defaultSettings,
   defaultWords

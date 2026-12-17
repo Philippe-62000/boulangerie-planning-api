@@ -264,6 +264,75 @@ const adminLogin = async (req, res) => {
   }
 };
 
+const RESPONSABLE_PERMISSIONS = [
+  'view_planning',
+  'view_absences',
+  'view_sales_stats',
+  'view_meal_expenses',
+  'view_km_expenses',
+  'view_reports'
+];
+
+// Connexion responsable (pour l'interface React)
+const responsableLogin = async (req, res) => {
+  try {
+    const { password } = req.body;
+    const User = require('../models/User');
+    const responsableUser = await User.findOne({
+      username: 'responsable',
+      role: 'responsable',
+      isActive: true
+    });
+
+    if (!responsableUser) {
+      return res.status(404).json({
+        success: false,
+        error: 'Mot de passe responsable non défini. Définissez-le dans Paramètres.'
+      });
+    }
+
+    const isValid = await responsableUser.comparePassword(password);
+    if (!isValid) {
+      return res.status(401).json({
+        success: false,
+        error: 'Mot de passe responsable incorrect'
+      });
+    }
+
+    const token = jwt.sign(
+      {
+        userId: responsableUser._id.toString(),
+        email: 'responsable@boulangerie.fr',
+        name: responsableUser.name,
+        role: 'responsable'
+      },
+      getJwtSecret(),
+      { expiresIn: '7d' }
+    );
+
+    res.json({
+      success: true,
+      message: 'Connexion réussie',
+      token,
+      user: {
+        id: responsableUser._id.toString(),
+        name: responsableUser.name || 'Responsable',
+        email: 'responsable@boulangerie.fr',
+        role: 'responsable',
+        permissions: responsableUser.permissions?.length
+          ? responsableUser.permissions
+          : RESPONSABLE_PERMISSIONS
+      }
+    });
+  } catch (error) {
+    console.error('❌ Erreur responsableLogin:', error);
+    res.status(500).json({
+      success: false,
+      error: 'Erreur serveur lors de la connexion'
+    });
+  }
+};
+
 // Connexion salarié (pour l'interface React)
 const employeeLoginReact = async (req, res) => {
   try {
@@ -541,6 +610,7 @@ module.exports = {
   employeeLogin,
   adminLogin,
   employeeLoginReact,
+  responsableLogin,
   loginBySaleCode,
   getEmployeeProfile,
   generateRandomPassword,

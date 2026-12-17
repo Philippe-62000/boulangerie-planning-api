@@ -124,6 +124,25 @@ const Employees = () => {
     setShowModal(true);
   };
 
+  const toggleLongSickLeave = async (employee) => {
+    const next = !employee.longSickLeave;
+    try {
+      await api.put(`/employees/${employee._id}`, { longSickLeave: next });
+      setEmployees((current) =>
+        current.map((item) => (
+          String(item._id) === String(employee._id)
+            ? { ...item, longSickLeave: next }
+            : item
+        ))
+      );
+      toast.success(next
+        ? `${employee.name} : les semaines pas encore commencées afficheront MAL tous les jours`
+        : `${employee.name} : longue maladie retirée. Les semaines à venir entièrement en MAL redeviennent normales à l’ouverture`);
+    } catch (error) {
+      toast.error(error.response?.data?.error || 'Impossible de modifier la longue maladie');
+    }
+  };
+
   const toggleShowInStaffPlanning = async (employee) => {
     const next = employee.showInStaffPlanning === false;
     try {
@@ -616,12 +635,23 @@ const Employees = () => {
                     )}
                   </td>
                   <td>{employee.weeklyHours}h</td>
-                  <td
-                    className={`planning-visibility-cell ${employee.showInStaffPlanning === false ? 'hidden' : 'visible'}`}
-                    onClick={() => toggleShowInStaffPlanning(employee)}
-                    title="Cliquer pour afficher ou masquer ce salarié dans le planning"
-                  >
-                    {employee.showInStaffPlanning === false ? 'Ne s’affiche pas' : 'Visible'}
+                  <td className="planning-cell">
+                    <button
+                      type="button"
+                      className={`planning-visibility-cell ${employee.showInStaffPlanning === false ? 'hidden' : 'visible'}`}
+                      onClick={() => toggleShowInStaffPlanning(employee)}
+                      title="Afficher ou masquer ce salarié dans le planning"
+                    >
+                      {employee.showInStaffPlanning === false ? 'Ne s’affiche pas' : 'Visible'}
+                    </button>
+                    <label className="long-sick-toggle">
+                      <input
+                        type="checkbox"
+                        checked={!!employee.longSickLeave}
+                        onChange={() => toggleLongSickLeave(employee)}
+                      />
+                      Longue maladie
+                    </label>
                   </td>
                   <td>
                     {employee.skills && employee.skills.length > 0

@@ -22,6 +22,10 @@ const menuPermissionsSchema = new mongoose.Schema({
     type: Boolean,
     default: false
   },
+  isVisibleToResponsable: {
+    type: Boolean,
+    default: false
+  },
   requiredPermissions: [{
     type: String,
     enum: [
@@ -134,6 +138,15 @@ menuPermissionsSchema.statics.createDefaultPermissions = async function() {
         isVisibleToEmployee: true,
         requiredPermissions: [],
         order: 5.2
+      },
+      {
+        menuId: 'suivi-poste',
+        menuName: 'Suivi poste de travail',
+        menuPath: '/suivi-poste',
+        isVisibleToAdmin: true,
+        isVisibleToEmployee: true,
+        requiredPermissions: [],
+        order: 5.25
       },
       {
         menuId: 'parameters',
@@ -423,6 +436,7 @@ menuPermissionsSchema.statics.createDefaultPermissions = async function() {
         menuPath,
         isVisibleToAdmin = true,
         isVisibleToEmployee = false,
+        isVisibleToResponsable = false,
         requiredPermissions = [],
         order = 0
       } = menuConfig;
@@ -442,7 +456,8 @@ menuPermissionsSchema.statics.createDefaultPermissions = async function() {
           },
           $setOnInsert: {
             isVisibleToAdmin,
-            isVisibleToEmployee
+            isVisibleToEmployee,
+            isVisibleToResponsable
           }
         },
         { upsert: true, new: true, includeResultMetadata: true }

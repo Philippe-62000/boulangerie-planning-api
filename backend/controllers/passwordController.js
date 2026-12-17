@@ -46,15 +46,13 @@ function buildPayslipBatKey(name, lastNameCounts) {
 
 const updatePassword = async (req, res) => {
   try {
-    const { admin, employee } = req.body;
-
-    console.log('🔐 Mise à jour des mots de passe:', { admin, employee });
+    const { admin, employee, responsable } = req.body;
 
     // Validation des données
-    if (!admin && !employee) {
+    if (!admin && !employee && !responsable) {
       return res.status(400).json({
         success: false,
-        error: 'Au moins un mot de passe (admin ou employee) est requis'
+        error: 'Au moins un mot de passe (administrateur, responsable ou salarié) est requis'
       });
     }
 
@@ -129,6 +127,47 @@ const updatePassword = async (req, res) => {
       await employeeUser.save();
       results.push('employee');
       console.log('✅ Mot de passe employee mis à jour');
+    }
+
+    if (responsable) {
+      if (responsable.length < 6) {
+        return res.status(400).json({
+          success: false,
+          error: 'Le mot de passe responsable doit contenir au moins 6 caractères'
+        });
+      }
+
+      let responsableUser = await User.findOne({
+        username: 'responsable',
+        role: 'responsable',
+        isActive: true
+      });
+
+      if (!responsableUser) {
+        responsableUser = new User({
+          username: 'responsable',
+          password: responsable,
+          role: 'responsable',
+          name: 'Responsable',
+          permissions: [
+            'view_planning',
+            'view_absences',
+            'view_sales_stats',
+            'view_meal_expenses',
+            'view_km_expenses',
+            'view_reports'
+          ],
+          isActive: true
+        });
+        await responsableUser.save();
+        results.push('responsable');
+        console.log('✅ Utilisateur responsable créé');
+      } else {
+        responsableUser.password = responsable;
+        await responsableUser.save();
+        results.push('responsable');
+        console.log('✅ Mot de passe responsable mis à jour');
+      }
     }
 
     res.json({

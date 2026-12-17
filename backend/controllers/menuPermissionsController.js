@@ -32,6 +32,8 @@ const getMenuPermissions = async (req, res) => {
     // Filtrer selon le rôle
     if (role === 'admin') {
       query.isVisibleToAdmin = true;
+    } else if (role === 'responsable') {
+      query.isVisibleToResponsable = true;
     } else if (role === 'employee') {
       query.isVisibleToEmployee = true;
     }
@@ -146,6 +148,9 @@ const updateAllMenuPermissions = async (req, res) => {
         {
           isVisibleToAdmin: permission.isVisibleToAdmin,
           isVisibleToEmployee: permission.isVisibleToEmployee,
+          isVisibleToResponsable: permission.menuId === 'parameters'
+            ? false
+            : !!permission.isVisibleToResponsable,
           order: permission.order
         },
         { new: true, runValidators: true }

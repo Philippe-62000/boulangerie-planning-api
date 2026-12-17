@@ -5,7 +5,7 @@ import { useAuth } from '../contexts/AuthContext';
 import './Primes.css';
 
 const Primes = () => {
-  const { isAdmin } = useAuth();
+  const { isAdmin, isResponsable } = useAuth();
   const [primes, setPrimes] = useState([]);
   const [employees, setEmployees] = useState([]);
   const [assignments, setAssignments] = useState({}); // { employeeId: { primeId: true/false } }
@@ -27,17 +27,19 @@ const Primes = () => {
   const [selectedMonth, setSelectedMonth] = useState(new Date().getMonth() + 1);
   const [selectedYear, setSelectedYear] = useState(new Date().getFullYear());
 
-  useEffect(() => {
-    if (isAdmin()) {
-      loadData();
-    }
-  }, [isAdmin]);
+  const canManagePrimes = isAdmin() || isResponsable();
 
   useEffect(() => {
-    if (isAdmin() && selectedMonth && selectedYear) {
+    if (canManagePrimes) {
+      loadData();
+    }
+  }, [canManagePrimes]);
+
+  useEffect(() => {
+    if (canManagePrimes && selectedMonth && selectedYear) {
       loadCalculations();
     }
-  }, [selectedMonth, selectedYear, isAdmin]);
+  }, [selectedMonth, selectedYear, canManagePrimes]);
 
   const loadData = async () => {
     try {
@@ -240,7 +242,7 @@ const Primes = () => {
     return Object.values(empAssignments).some(active => active === true);
   });
 
-  if (!isAdmin()) {
+  if (!isAdmin() && !isResponsable()) {
     return (
       <div className="primes-page fade-in">
         <div className="card">

@@ -10,7 +10,7 @@ const emailService = require('../services/emailService');
 const hours = require('../services/staffPlanningHours');
 const frenchHolidays = require('../utils/frenchPublicHolidays');
 const { findEmployeeByPersonName } = require('../utils/personName');
-const { cfaDatesByEmployee } = require('../utils/apprenticeCfaDates');
+const { trainingDatesByEmployee, trainingKindByEmployee } = require('../utils/apprenticeCfaDates');
 const { sanitizePlanningNote } = require('../utils/staffPlanningNote');
 
 function settingsPlain(doc) {
@@ -333,7 +333,8 @@ function copyDayPayload(day) {
     kind: plain.kind || 'empty',
     code: plain.code,
     shifts: plain.shifts,
-    volumeHours: plain.volumeHours
+    volumeHours: plain.volumeHours,
+    comment: plain.comment || ''
   };
 }
 
@@ -362,7 +363,7 @@ async function copyRowsPreserveCfa({ source, dest, employeeIds, settings, actor 
   captureForecastOriginIfNeeded(dest, actor);
   const destDates = hours.weekDates(dest.weekNumber, dest.year);
   const holidayDates = holidayDatesOf(dest);
-  const cfaMap = await cfaDatesByEmployee(destDates);
+  const cfaMap = await trainingDatesByEmployee(destDates);
   const selected = new Set((employeeIds || []).map(String));
   const sourceById = new Map((source.rows || []).map((row) => [String(row.employeeId), row]));
   let copiedDays = 0;
@@ -528,11 +529,114 @@ function mondayLocalFromIsoWeek(weekNumber, year) {
   return result;
 }
 
+function weekKeyFromIsoDate(isoDate) {
+  const [yearPart, monthPart, dayPart] = String(isoDate || '').split('-').map(Number);
+  if (!yearPart || !monthPart || !dayPart) return '';
+  const info = hours.getISOWeekInfo(new Date(Date.UTC(yearPart, monthPart - 1, dayPart)));
+  return `${info.year}-W${String(info.weekNumber).padStart(2, '0')}`;
+}
+
 function applyRecupToMonth(acc, row, prefix) {
   const monday = (row.days || []).find((day) => day.day === 'Lundi')?.date;
   if (monday && String(monday).startsWith(prefix)) {
     acc.paidHours -= Number(row.recupHours) || 0;
   }
+}
+
+function recordRecupByWeek(acc, row, prefix) {
+  const monday = (row.days || []).find((day) => day.day === 'Lundi')?.date;
+  const recup = Number(row.recupHours) || 0;
+  if (!monday || !String(monday).startsWith(prefix) || !recup) return;
+  const key = weekKeyFromIsoDate(monday);
+  if (!key) return;
+  if (!acc.recupByWeek) acc.recupByWeek = {};
+  acc.recupByWeek[key] = (acc.recupByWeek[key] || 0) + recup;
+}
+
+function weeksWithCounterPay(days, recupByWeek, settings, contractedHours) {
+  return hours.recapWeeksFromDays(days, settings, contractedHours).map((week) => {
+    const key = `${week.year}-W${String(week.weekNumber).padStart(2, '0')}`;
+    const recup = recupByWeek?.[key] || 0;
+    const worked = hours.hoursFromMinutes(
+      hours.minutesFromHours(week.paidHours) - hours.minutesFromHours(recup)
+    );
+    const paidHours = hours.hoursFromMinutes(
+      hours.minutesFromHours(worked) + hours.minutesFromHours(week.cpHours)
+    );
+    if (!recup && !(Number(week.cpHours) > 0)) return { ...week, paidHours };
+    const overtime = hours.overtimeFromPaid(worked, settings);
+    const fromCounter = recup < 0 ? Math.abs(recup) : 0;
+    return {
+      ...week,
+      paidHours,
+      counterHours: fromCounter
+        ? hours.hoursFromMinutes(hours.minutesFromHours(fromCounter))
+        : 0,
+      ot25: overtime.ot25,
+      ot50: overtime.ot50
+    };
+  });
+}
+
+function isoWeekOfDate(isoDate) {
+  const [yearPart, monthPart, dayPart] = String(isoDate || '').split('-').map(Number);
+  if (!yearPart || !monthPart || !dayPart) return { year: 0, weekNumber: 0 };
+  return hours.getISOWeekInfo(new Date(Date.UTC(yearPart, monthPart - 1, dayPart)));
+}
+
+function buildSheetWeeks(presenceRows, contractedHours, settings, prefix) {
+  return (presenceRows || []).map((row) => {
+    const days = (row.days || [])
+      .map((day) => ({
+        ...day,
+        nightHours: hours.dayNightHours(day, settings)
+      }))
+      .sort((a, b) => String(a.date).localeCompare(String(b.date)));
+    if (!days.length) return null;
+    const monday = days.find((day) => day.day === 'Lundi')?.date || days[0].date;
+    const info = isoWeekOfDate(monday);
+    const mondayInMonth = String(monday).startsWith(prefix);
+    const inMonth = days.filter((day) => day.inMonth);
+    const displayMinutes = (day) => hours.minutesFromHours((Number(day.paidHours) || 0) + (Number(day.cpHours) || 0));
+    const realisedMinutes = inMonth.reduce((sum, day) => sum + displayMinutes(day), 0);
+    const fullMinutes = days.reduce((sum, day) => sum + displayMinutes(day), 0);
+    const workedFull = days.reduce((sum, day) => sum + hours.minutesFromHours(day.paidHours), 0);
+    const recup = mondayInMonth ? (Number(row.recupHours) || 0) : 0;
+    const recupMinutes = hours.minutesFromHours(recup);
+    const sundayMinutes = inMonth
+      .filter((day) => day.day === 'Dimanche')
+      .reduce((sum, day) => sum + hours.minutesFromHours(day.paidHours), 0);
+    const holidayMinutes = inMonth
+      .filter((day) => day.isHoliday && day.day !== 'Dimanche')
+      .reduce((sum, day) => sum + hours.minutesFromHours(day.paidHours), 0);
+    const nightMinutes = inMonth.reduce((sum, day) => sum + hours.minutesFromHours(day.nightHours), 0);
+    const sickDays = inMonth.reduce((sum, day) => sum + (Number(day.sickDays) || 0), 0);
+    const overtime = mondayInMonth
+      ? hours.overtimeFromPaid(hours.hoursFromMinutes(workedFull - recupMinutes), settings)
+      : { ot25: 0, ot50: 0 };
+    const absenceMinutes = mondayInMonth
+      ? Math.max(0, hours.minutesFromHours(contractedHours) - fullMinutes)
+      : 0;
+    return {
+      weekNumber: info.weekNumber,
+      year: info.year,
+      startDate: days[0].date,
+      endDate: days[days.length - 1].date,
+      mondayInMonth,
+      days,
+      realisedHours: hours.hoursFromMinutes(realisedMinutes),
+      counterTaken: recup < 0 ? hours.hoursFromMinutes(-recupMinutes) : 0,
+      counterAdded: recup > 0 ? hours.hoursFromMinutes(recupMinutes) : 0,
+      paidHours: hours.hoursFromMinutes(realisedMinutes - recupMinutes),
+      sundayHours: hours.hoursFromMinutes(sundayMinutes),
+      holidayHours: hours.hoursFromMinutes(holidayMinutes),
+      nightHours: hours.hoursFromMinutes(nightMinutes),
+      ot25: overtime.ot25,
+      ot50: overtime.ot50,
+      absenceHours: hours.hoursFromMinutes(absenceMinutes),
+      sickDays
+    };
+  }).filter(Boolean).sort((a, b) => String(a.startDate).localeCompare(String(b.startDate)));
 }
 
 async function recupEntriesMap(weekNumber, year, employeeIds) {
@@ -651,7 +755,8 @@ function leanForecastRows(rows) {
           absenceHours: Number(day.absenceHours) || 0,
           holidayHours: Number(day.holidayHours) || 0,
           deductedBreakMinutes: Number(day.deductedBreakMinutes) || 0,
-          isHoliday: !!day.isHoliday
+          isHoliday: !!day.isHoliday,
+          comment: hours.sanitizeDayComment(day.comment)
         };
       }),
       weeklyPaidHours: Number(plain.weeklyPaidHours) || 0,
@@ -674,7 +779,8 @@ function snapshotFingerprint(rows) {
       code: day.code || '',
       shifts: day.shifts || [],
       volumeHours: day.volumeHours || 0,
-      paidHours: day.paidHours || 0
+      paidHours: day.paidHours || 0,
+      comment: day.comment || ''
     }))
   })));
 }
@@ -787,15 +893,20 @@ async function overlayCfaDays(weekObj) {
     }
   }
   if (!dateMetas.length) return weekObj;
-  const cfaMap = await cfaDatesByEmployee(dateMetas);
+  const kindMap = await trainingKindByEmployee(dateMetas);
   const stamp = (rows) => (rows || []).map((row) => {
-    const set = cfaMap.get(employeeIdKey(row.employeeId));
+    const kinds = kindMap.get(employeeIdKey(row.employeeId));
     return {
       ...row,
-      days: (row.days || []).map((day) => ({
-        ...day,
-        isCfa: !!(set && day.date && set.has(day.date)) || hours.isCfaCode(day.code)
-      }))
+      days: (row.days || []).map((day) => {
+        const trainingKind = (kinds && day.date && kinds.get(day.date)) || '';
+        const away = trainingKind === 'cfa' || trainingKind === 'examen';
+        return {
+          ...day,
+          trainingKind,
+          isCfa: trainingKind === 'insitu' ? false : (away || hours.isCfaCode(day.code))
+        };
+      })
     };
   });
   weekObj.rows = stamp(weekObj.rows);
@@ -909,7 +1020,63 @@ function ensureActualCopy(weekDoc) {
 }
 
 function applyCodeToDay(day, code, settings, contractedHours) {
-  return hours.computeDay({ kind: 'code', code }, { day: day.day, date: day.date }, settings, contractedHours);
+  return hours.computeDay(
+    { kind: 'code', code, comment: day?.comment || '' },
+    { day: day.day, date: day.date },
+    settings,
+    contractedHours
+  );
+}
+
+function weekStartsTodayOrLater(dates) {
+  const monday = dates[0]?.date;
+  return !!monday && String(monday) >= todayIsoParis();
+}
+
+function rowIsFullMal(row) {
+  const days = ((toPlain(row) || {}).days || []).map((day) => hours.plainDay(day));
+  return days.length >= 7 && days.every((day) => String(day.code || '').toUpperCase() === 'MAL');
+}
+
+function forceMalRow(row, dates, settings, holidayDates, adjacent) {
+  const plain = toPlain(row) || {};
+  const days = dates.map((meta) => applyCodeToDay(
+    { day: meta.day, date: meta.date },
+    'MAL',
+    settings,
+    plain.contractedHours
+  ));
+  return summarizeRow({ ...plain, days }, settings, holidayDates, adjacent);
+}
+
+function clearFullMalRow(row, employee, dates, settings, cfaMap, holidayDates, adjacent) {
+  if (!rowIsFullMal(row)) return row;
+  const plain = toPlain(row) || {};
+  const source = employee || {
+    _id: plain.employeeId,
+    name: plain.employeeName,
+    weeklyHours: plain.contractedHours,
+    employeeCategory: plain.employeeCategory || 'vente'
+  };
+  const empty = buildEmptyRow(source, dates, settings, holidayDates);
+  empty.recupHours = plain.recupHours;
+  empty.recupComment = plain.recupComment || '';
+  return applyCfaAndSunday(empty, dates, settings, cfaMap, { holidayDates, adjacent });
+}
+
+function applyLongSickOnRows(rows, { employees, dates, settings, cfaMap, holidayDates, restMaps, clearWhenOff }) {
+  const byId = new Map((employees || []).map((employee) => [String(employee._id), employee]));
+  return (rows || []).map((row) => {
+    const employee = byId.get(String(row.employeeId));
+    const adjacent = adjacentForEmployee(restMaps, row.employeeId);
+    if (employee?.longSickLeave) {
+      return forceMalRow(row, dates, settings, holidayDates, adjacent);
+    }
+    if (clearWhenOff) {
+      return clearFullMalRow(row, employee, dates, settings, cfaMap, holidayDates, adjacent);
+    }
+    return row;
+  });
 }
 
 function buildEmptyRow(employee, dates, settings, holidayDates) {
@@ -979,12 +1146,21 @@ async function syncWeekRows(weekDoc, settings) {
   applyOfficialHolidays(weekDoc, dates, holidayDates);
   const holidayList = Array.from(holidayDates);
   const employees = await Employee.find(planningEmployeeFilter()).sort({ name: 1 }).lean();
-  const cfaMap = await cfaDatesByEmployee(dates);
+  const cfaMap = await trainingDatesByEmployee(dates);
   const adjacentWeeks = await loadAdjacentWeeks(weekDoc.weekNumber, weekDoc.year);
   const restMaps = adjacentMapsFromWeeks(adjacentWeeks.previousWeek, adjacentWeeks.nextWeek, false);
   const byId = new Map((weekDoc.rows || []).map((row) => [String(row.employeeId), row]));
 
-  const rows = employees.map((employee) => {
+  const upcoming = weekStartsTodayOrLater(dates);
+  const longSickArgs = {
+    employees,
+    dates,
+    settings,
+    cfaMap,
+    holidayDates: holidayList,
+    restMaps
+  };
+  let rows = employees.map((employee) => {
     const existing = byId.get(String(employee._id));
     if (existing) {
       const plain = toPlain(existing);
@@ -1017,6 +1193,9 @@ async function syncWeekRows(weekDoc, settings) {
       adjacent: adjacentForEmployee(restMaps, employee._id)
     });
   });
+  if (upcoming) {
+    rows = applyLongSickOnRows(rows, { ...longSickArgs, clearWhenOff: true });
+  }
 
   weekDoc.rows = rows;
   if (hasActualLayer(weekDoc)) {
@@ -1030,11 +1209,20 @@ async function syncWeekRows(weekDoc, settings) {
         holidayList,
         adjacentForEmployee(restMaps, row.employeeId)
       ));
+    if (upcoming && weekDoc.actualStatus !== 'validated') {
+      weekDoc.actualRows = applyLongSickOnRows(weekDoc.actualRows, { ...longSickArgs, clearWhenOff: true });
+    }
   }
   weekDoc.sundayOpen = settings.sundayOpen;
   weekDoc.holidayDates = holidayList;
   await overlayValidatedCpOnWeek(weekDoc, settings, cfaMap, employees, holidayList, restMaps);
   await overlayValidatedMalOnWeek(weekDoc, settings, cfaMap, employees, holidayList, restMaps);
+  if (upcoming) {
+    weekDoc.rows = applyLongSickOnRows(weekDoc.rows, { ...longSickArgs, clearWhenOff: false });
+    if (hasActualLayer(weekDoc) && weekDoc.actualStatus !== 'validated') {
+      weekDoc.actualRows = applyLongSickOnRows(weekDoc.actualRows, { ...longSickArgs, clearWhenOff: false });
+    }
+  }
   return weekDoc;
 }
 
@@ -1054,6 +1242,14 @@ function collectAlerts(weekDoc) {
     });
   });
   return items;
+}
+
+function escapeHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
 }
 
 function formatDayLabel(day) {
@@ -1088,6 +1284,7 @@ function signatureSnapshot(row) {
       kind: day.kind,
       code: day.code || '',
       paidHours: day.paidHours || 0,
+      comment: day.comment || '',
       label: formatDayLabel(day)
     }))
   };
@@ -1149,7 +1346,10 @@ function buildPlanningEmail({
       const holiday = day?.isHoliday && day.paidHours
         ? '<br/><small>Férié (majoré)</small>'
         : (day?.isHoliday ? '<br/><small>Férié</small>' : '');
-      return `<td style="border:1px solid #ddd;padding:6px;text-align:center;font-size:13px;">${label || '—'}${paidHours}${holiday}</td>`;
+      const note = String(day?.comment || '').trim()
+        ? `<br/><small>${escapeHtml(day.comment)}</small>`
+        : '';
+      return `<td style="border:1px solid #ddd;padding:6px;text-align:center;font-size:13px;">${label || '—'}${paidHours}${holiday}${note}</td>`;
     }).join('');
     const recup = Number(row.recupHours) || 0;
     const cpHours = Number(row.weeklyCpHours) || 0;
@@ -1464,7 +1664,7 @@ const updateCell = async (req, res) => {
     if (!useActual && isIsoDayFinished(dayMeta.date, lock.today) && !applyToWeek) {
       return res.status(403).json({ success: false, error: 'Ce jour est terminé et n\'est plus modifiable. Utilisez le planning réel.' });
     }
-    const cfaMap = await cfaDatesByEmployee(dates);
+    const cfaMap = await trainingDatesByEmployee(dates);
     const adjacentWeeks = await loadAdjacentWeeks(weekNumber, year);
     const restMaps = adjacentMapsFromWeeks(adjacentWeeks.previousWeek, adjacentWeeks.nextWeek, useActual);
     const cfaDates = cfaMap.get(String(employeeId));
@@ -1490,7 +1690,11 @@ const updateCell = async (req, res) => {
       if (!useActual && isIsoDayFinished(item.date, lock.today)) {
         return item;
       }
-      return hours.computeDay(cell || { kind: 'empty' }, { day: item.day, date: item.date }, settings, plain.contractedHours);
+      const source = cell || { kind: 'empty' };
+      const payload = matchesDay
+        ? source
+        : { ...source, comment: item.comment || '' };
+      return hours.computeDay(payload, { day: item.day, date: item.date }, settings, plain.contractedHours);
     });
     const nextRow = summarizeRow({
       ...plain,
@@ -1820,7 +2024,7 @@ const swapWeekRows = async (req, res) => {
     const holidayDates = holidayDatesOf(week);
     const adjacentWeeks = await loadAdjacentWeeks(weekNumber, year);
     const restMaps = adjacentMapsFromWeeks(adjacentWeeks.previousWeek, adjacentWeeks.nextWeek, useActual);
-    const cfaMap = await cfaDatesByEmployee(dates);
+    const cfaMap = await trainingDatesByEmployee(dates);
     const plainA = toPlain(sourceRows[indexA]);
     const plainB = toPlain(sourceRows[indexB]);
     const cfaA = cfaMap.get(String(plainA.employeeId));
@@ -2045,6 +2249,7 @@ const getMonthCounters = async (req, res) => {
     const weeks = await StaffWeekPlanning.find({
       year: { $in: [year, year - 1, year + 1] }
     }).lean();
+    const settings = settingsPlain(await StaffPlanningSettings.getSingleton());
     const byEmployee = new Map();
     weeks.forEach((week) => {
       (payrollRows(week) || []).forEach((row) => {
@@ -2060,14 +2265,15 @@ const getMonthCounters = async (req, res) => {
             cpHours: 0,
             absenceHours: 0,
             holidayHours: 0,
-            ot25: 0,
-            ot50: 0
+            ot25Minutes: 0,
+            ot50Minutes: 0
           });
         }
         const acc = byEmployee.get(key);
+        let weekPaid = 0;
         (row.days || []).forEach((day) => {
           if (!day.date || !day.date.startsWith(prefix)) return;
-          acc.paidHours += day.paidHours || 0;
+          weekPaid += day.paidHours || 0;
           acc.nightHours += day.nightHours || 0;
           acc.sickDays += day.sickDays || 0;
           acc.sickHours += day.sickHours || 0;
@@ -2075,18 +2281,29 @@ const getMonthCounters = async (req, res) => {
           acc.absenceHours += day.absenceHours || 0;
           acc.holidayHours += day.holidayHours || 0;
         });
-        applyRecupToMonth(acc, row, prefix);
+        const monday = (row.days || []).find((day) => day.day === 'Lundi')?.date;
+        if (monday && String(monday).startsWith(prefix)) {
+          weekPaid -= Number(row.recupHours) || 0;
+        }
+        acc.paidHours += weekPaid;
+        const overtime = hours.overtimeFromPaid(weekPaid, settings);
+        acc.ot25Minutes += hours.minutesFromHours(overtime.ot25);
+        acc.ot50Minutes += hours.minutesFromHours(overtime.ot50);
       });
     });
-    const settings = settingsPlain(await StaffPlanningSettings.getSingleton());
     const counters = Array.from(byEmployee.values()).map((item) => {
-      const overtime = hours.overtimeFromPaid(item.paidHours, settings);
+      const ot25Minutes = item.ot25Minutes || 0;
+      const ot50Minutes = item.ot50Minutes || 0;
+      delete item.ot25Minutes;
+      delete item.ot50Minutes;
+      delete item.ot25;
+      delete item.ot50;
       return {
         ...item,
         paidHours: Math.round(item.paidHours * 100) / 100,
         nightHours: Math.round(item.nightHours * 100) / 100,
-        ot25: overtime.ot25,
-        ot50: overtime.ot50
+        ot25: hours.hoursFromMinutes(ot25Minutes),
+        ot50: hours.hoursFromMinutes(ot50Minutes)
       };
     });
     res.json({ success: true, year, month, counters });
@@ -2408,13 +2625,35 @@ const getMonthRecap = async (req, res) => {
             sickDays: 0,
             sickHours: 0,
             cpHours: 0,
+            cpPayHours: 0,
+            premiumHours: 0,
             absenceHours: 0,
             holidayHours: 0
           });
         }
         const acc = byEmployee.get(key);
+        const presenceDays = [];
         (row.days || []).forEach((day) => {
-          if (!day.date || !day.date.startsWith(prefix)) return;
+          if (!day.date) return;
+          const inMonth = String(day.date).startsWith(prefix);
+          const cpPay = hours.dayCpHours(day, acc.contractedHours);
+          presenceDays.push({
+            date: day.date,
+            day: day.day,
+            kind: day.kind,
+            code: day.code || '',
+            shifts: (day.shifts || []).slice(0, 2).map((shift) => ({
+              startTime: shift.startTime || shift.start || '',
+              endTime: shift.endTime || shift.end || ''
+            })),
+            paidHours: Number(day.paidHours) || 0,
+            cpHours: cpPay,
+            volumeHours: Number(day.volumeHours) || 0,
+            isHoliday: !!day.isHoliday,
+            sickDays: Number(day.sickDays) || 0,
+            inMonth
+          });
+          if (!inMonth) return;
           acc.days.push({
             date: day.date,
             day: day.day,
@@ -2422,9 +2661,14 @@ const getMonthRecap = async (req, res) => {
             code: day.code,
             shifts: day.shifts || [],
             paidHours: day.paidHours || 0,
+            cpHours: cpPay,
+            isHoliday: !!day.isHoliday,
+            holidayHours: day.holidayHours || 0,
             nightHours: day.nightHours || 0,
             sickDays: day.sickDays || 0
           });
+          acc.cpPayHours += cpPay;
+          acc.premiumHours += hours.dayPremiumHours(day);
           acc.paidHours += day.paidHours || 0;
           acc.nightHours += day.nightHours || 0;
           acc.sickDays += day.sickDays || 0;
@@ -2433,21 +2677,54 @@ const getMonthRecap = async (req, res) => {
           acc.absenceHours += day.absenceHours || 0;
           acc.holidayHours += day.holidayHours || 0;
         });
+        if (presenceDays.some((day) => day.inMonth)) {
+          if (!acc.presenceRows) acc.presenceRows = [];
+          acc.presenceRows.push({
+            recupHours: Number(row.recupHours) || 0,
+            days: presenceDays
+          });
+        }
         applyRecupToMonth(acc, row, prefix);
+        recordRecupByWeek(acc, row, prefix);
       });
     });
+    const activeEmployees = await Employee.find({ isActive: { $ne: false } }).select('_id').lean();
+    const activeIds = new Set(activeEmployees.map((employee) => String(employee._id)));
     const settings = settingsPlain(await StaffPlanningSettings.getSingleton());
     const employees = Array.from(byEmployee.values())
+      .filter((item) => activeIds.has(String(item.employeeId)))
       .map((item) => {
-        const overtime = hours.overtimeFromPaid(item.paidHours, settings);
+        const recupByWeek = item.recupByWeek || {};
+        const cpPayHours = item.cpPayHours || 0;
+        delete item.recupByWeek;
+        delete item.cpPayHours;
+        const presenceRows = item.presenceRows || [];
+        delete item.presenceRows;
         item.days.sort((a, b) => String(a.date).localeCompare(String(b.date)));
+        item.days = item.days.map((day) => ({
+          ...day,
+          nightHours: hours.dayNightHours(day, settings)
+        }));
+        item.nightHours = hours.hoursFromMinutes(
+          item.days.reduce((sum, day) => sum + hours.minutesFromHours(day.nightHours), 0)
+        );
+        const weeks = weeksWithCounterPay(item.days, recupByWeek, settings, item.contractedHours);
+        const sheetWeeks = buildSheetWeeks(presenceRows, item.contractedHours, settings, prefix);
+        const ot25 = hours.hoursFromMinutes(
+          weeks.reduce((sum, week) => sum + hours.minutesFromHours(week.ot25), 0)
+        );
+        const ot50 = hours.hoursFromMinutes(
+          weeks.reduce((sum, week) => sum + hours.minutesFromHours(week.ot50), 0)
+        );
         return {
           ...item,
-          paidHours: Math.round(item.paidHours * 100) / 100,
+          paidHours: Math.round((item.paidHours + cpPayHours) * 100) / 100,
+          premiumHours: Math.round((item.premiumHours || 0) * 100) / 100,
           nightHours: Math.round(item.nightHours * 100) / 100,
-          ot25: overtime.ot25,
-          ot50: overtime.ot50,
-          weeks: hours.recapWeeksFromDays(item.days, settings)
+          ot25,
+          ot50,
+          weeks,
+          sheetWeeks
         };
       })
       .sort((a, b) => String(a.employeeName || '').localeCompare(String(b.employeeName || ''), 'fr'));
@@ -2458,6 +2735,8 @@ const getMonthRecap = async (req, res) => {
       month,
       monthLabel,
       source: 'planning réel s\'il existe, sinon planning prévu',
+      nightStart: settings.nightStart,
+      nightEnd: settings.nightEnd,
       employees
     });
   } catch (error) {

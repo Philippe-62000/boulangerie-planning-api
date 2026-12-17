@@ -91,6 +91,9 @@ router.post('/admin-login', authController.adminLogin);
 // Route de connexion pour les salariés (interface React)
 router.post('/employee-login', authController.employeeLoginReact);
 
+// Route de connexion pour le responsable (interface React)
+router.post('/responsable-login', authController.responsableLogin);
+
 // Connexion par code vendeuse (3 chiffres) — JWT employé nominatif
 router.post('/login-by-sale-code', authController.loginBySaleCode);
 
