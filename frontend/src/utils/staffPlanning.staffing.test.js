@@ -97,6 +97,19 @@ assert.strictEqual(categoryDayStaffing(coveredRows).days[0].closeCount, 2);
 const missingClose = coveredRows.slice(0, 2);
 assert.strictEqual(categoryDayStaffing(missingClose).days[0].covered, false);
 
+const longuenesseClose = coveredRows.map((row) => ({
+  ...row,
+  days: row.days.map((day) => ({
+    ...day,
+    shifts: (day.shifts || []).map((shift) => (
+      shift.endTime === '20:30' ? { ...shift, endTime: '20:00' } : shift
+    ))
+  }))
+}));
+assert.strictEqual(categoryDayStaffing(longuenesseClose, { closeClock: '20:00' }).days[0].covered, true);
+assert.strictEqual(categoryDayStaffing(longuenesseClose, { closeClock: '20:00' }).days[0].closeCount, 2);
+assert.strictEqual(categoryDayStaffing(coveredRows, { closeClock: '20:00' }).days[0].closeCount, 0);
+
 const withCfa = categoryDayStaffing([
   {
     employeeName: 'Apprenti',

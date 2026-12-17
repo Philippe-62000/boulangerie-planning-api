@@ -446,7 +446,7 @@ export function computePlanningHints(prevDays = [], currentDays = []) {
   return { prevRestWeekdays, seventhDates };
 }
 
-export function buildShopPrintHtml({ weekNumber, dates = [], rows = [], holidayDates = [], title = 'Planning', settings = null }) {
+export function buildShopPrintHtml({ weekNumber, dates = [], rows = [], holidayDates = [], title = 'Planning', settings = null, closingTime = null }) {
   const holidays = new Set(holidayDates || []);
   const range = formatDayRange(dates);
   const head = DAYS.map((day, index) => {
@@ -459,7 +459,7 @@ export function buildShopPrintHtml({ weekNumber, dates = [], rows = [], holidayD
       return `<tr class="sp-print-group"><th colspan="9">${row.groupLabel || row.label || ''}</th></tr>`;
     }
     if (row._staffing) {
-      const staffing = categoryDayStaffing(row.rows);
+      const staffing = categoryDayStaffing(row.rows, { closeClock: closingTime });
       const cells = staffing.days.map((item) => (
         `<td class="staffing ${item.covered ? 'staffing-ok' : 'staffing-bad'}">${formatStaffingCell(item.count, item.hours)}</td>`
       )).join('');
@@ -574,13 +574,13 @@ export function isShopStaffedDay(day) {
   return paid > 0 && (day.kind === 'shifts' || day.kind === 'hours');
 }
 
-export function dayShiftCoverage(day) {
+export function dayShiftCoverage(day, closeMinutes = SHOP_CLOSE_MINUTES) {
   const shifts = Array.isArray(day?.shifts) ? day.shifts : [];
   let opens = false;
   let closes = false;
   for (const shift of shifts) {
     if (clockToMinutes(shift.startTime) === SHOP_OPEN_MINUTES) opens = true;
-    if (clockToMinutes(shift.endTime) === SHOP_CLOSE_MINUTES) closes = true;
+    if (clockToMinutes(shift.endTime) === closeMinutes) closes = true;
   }
   return { opens, closes };
 }
@@ -589,14 +589,25 @@ export function isShopCoverageOk(openCount, closeCount) {
   return (Number(openCount) || 0) >= 1 && (Number(closeCount) || 0) >= 2;
 }
 
-export function staffingCoverageTitle(item = {}) {
+export function resolveCloseClock(closeClock) {
+  const minutes = clockToMinutes(closeClock);
+  if (minutes == null) return SHOP_CLOSE_CLOCK;
+  const hours = Math.floor(minutes / 60);
+  const mins = minutes % 60;
+  return `${String(hours).padStart(2, '0')}:${String(mins).padStart(2, '0')}`;
+}
+
+export function staffingCoverageTitle(item = {}, closeClock = SHOP_CLOSE_CLOCK) {
   const open = Number(item.openCount) || 0;
   const close = Number(item.closeCount) || 0;
   const status = item.covered ? 'Couverture OK' : 'Couverture incomplète';
-  return `${status} — ouverture ${SHOP_OPEN_CLOCK.replace(':', 'h')} : ${open} · fermeture ${SHOP_CLOSE_CLOCK.replace(':', 'h')} : ${close}`;
+  const closeLabel = resolveCloseClock(closeClock).replace(':', 'h');
+  return `${status} — ouverture ${SHOP_OPEN_CLOCK.replace(':', 'h')} : ${open} · fermeture ${closeLabel} : ${close}`;
 }
 
-export function categoryDayStaffing(rows = []) {
+export function categoryDayStaffing(rows = [], options = {}) {
+  const closeClock = resolveCloseClock(options.closeClock || options.closingTime);
+  const closeMinutes = clockToMinutes(closeClock);
   const days = DAYS.map((dayName) => {
     let count = 0;
     let minutes = 0;
@@ -607,7 +618,7 @@ export function categoryDayStaffing(rows = []) {
       if (!isShopStaffedDay(day)) continue;
       count += 1;
       minutes += Math.round((Number(day.paidHours) || 0) * 60);
-      const coverage = dayShiftCoverage(day);
+      const coverage = dayShiftCoverage(day, closeMinutes);
       if (coverage.opens) openCount += 1;
       if (coverage.closes) closeCount += 1;
     }

@@ -1,5 +1,23 @@
 const Site = require('../models/Site');
 
+function normalizeClosingTime(value, fallback = '20:30') {
+  const raw = String(value || '').trim().toLowerCase().replace('h', ':');
+  const match = raw.match(/^(\d{1,2})(?::(\d{1,2}))?$/);
+  if (!match) return fallback;
+  const hours = Number(match[1]);
+  const minutes = Number(match[2] || 0);
+  if (!Number.isInteger(hours) || !Number.isInteger(minutes) || hours > 23 || minutes > 59) {
+    return fallback;
+  }
+  return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`;
+}
+
+function sitePayload(site) {
+  const plain = site.toObject ? site.toObject() : { ...site };
+  plain.closingTime = normalizeClosingTime(plain.closingTime);
+  return plain;
+}
+
 // Récupérer les informations du site
 const getSite = async (req, res) => {
   try {
@@ -16,7 +34,7 @@ const getSite = async (req, res) => {
       console.log('✅ Site par défaut créé:', site);
     }
     
-    res.json(site);
+    res.json(sitePayload(site));
   } catch (error) {
     console.error('❌ Erreur lors de la récupération du site:', error);
     res.status(500).json({
@@ -29,19 +47,17 @@ const getSite = async (req, res) => {
 // Mettre à jour les informations du site
 const updateSite = async (req, res) => {
   try {
-    const { name, city } = req.body;
-    
-    console.log('🏪 Mise à jour du site:', { name, city });
+    const { name, city, closingTime } = req.body;
+    const nextClosingTime = normalizeClosingTime(closingTime);
     
     let site = await Site.findOne({ isActive: true });
     
     if (!site) {
-      // Créer un nouveau site s'il n'existe pas
-      site = new Site({ name, city });
+      site = new Site({ name, city, closingTime: nextClosingTime });
     } else {
-      // Mettre à jour le site existant
       site.name = name;
       site.city = city;
+      site.closingTime = nextClosingTime;
     }
     
     await site.save();
@@ -50,7 +66,7 @@ const updateSite = async (req, res) => {
     
     res.json({
       success: true,
-      site: site,
+      site: sitePayload(site),
       message: 'Site mis à jour avec succès'
     });
     

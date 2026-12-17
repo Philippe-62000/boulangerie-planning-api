@@ -11,6 +11,10 @@ const siteSchema = new mongoose.Schema({
     required: true,
     default: 'Ville'
   },
+  closingTime: {
+    type: String,
+    default: '20:30'
+  },
   isActive: {
     type: Boolean,
     default: true

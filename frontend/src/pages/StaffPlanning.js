@@ -40,6 +40,7 @@ import {
   formatStaffingCell,
   categoryDayStaffing,
   staffingCoverageTitle,
+  SHOP_CLOSE_CLOCK,
   groupRowsByCategory,
   isIsoDayFinished,
   listPlanningSendExclusions,
@@ -188,7 +189,21 @@ const StaffPlanning = () => {
   const [recupModal, setRecupModal] = useState(null);
   const [viewingSnapshot, setViewingSnapshot] = useState(null);
   const [loadingSnapshot, setLoadingSnapshot] = useState(false);
+  const [closingTime, setClosingTime] = useState(SHOP_CLOSE_CLOCK);
   const startHourRef = useRef(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    api.get('/site')
+      .then((response) => {
+        const value = response.data?.closingTime;
+        if (!cancelled && value) setClosingTime(value);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const viewingHistory = layer === 'forecast' && !!viewingSnapshot;
   const canEdit = (isAdmin() || isResponsable()) && !viewingHistory;
@@ -837,6 +852,7 @@ const StaffPlanning = () => {
       rows: flattenGroupedPlanningRows(groups),
       holidayDates: week?.holidayDates || [],
       settings,
+      closingTime,
       title: layer === 'actual'
         ? 'Planning réel'
         : (viewingSnapshot
@@ -1230,7 +1246,7 @@ const StaffPlanning = () => {
                     );
                   })}
                   {group.id === 'vente' && group.rows.length > 0 && (() => {
-                    const staffing = categoryDayStaffing(group.rows);
+                    const staffing = categoryDayStaffing(group.rows, { closeClock: closingTime });
                     return (
                       <tr className="sp-staffing-row">
                         <td className="sp-staffing-label" title="Nombre de vendeurs présents en magasin / volume horaire de présence (hors CFA)">
@@ -1240,7 +1256,7 @@ const StaffPlanning = () => {
                           <td
                             key={item.day}
                             className={`sp-staffing-cell ${item.covered ? 'sp-staffing-ok' : 'sp-staffing-bad'}`}
-                            title={staffingCoverageTitle(item)}
+                            title={staffingCoverageTitle(item, closingTime)}
                           >
                             {formatStaffingCell(item.count, item.hours)}
                           </td>

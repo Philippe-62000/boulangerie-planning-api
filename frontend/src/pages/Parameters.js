@@ -35,7 +35,7 @@ const Parameters = () => {
   const [savingPermissions, setSavingPermissions] = useState(false);
   
   // États pour la gestion du site
-  const [site, setSite] = useState({ name: 'Boulangerie', city: 'Ville' });
+  const [site, setSite] = useState({ name: 'Boulangerie', city: 'Ville', closingTime: '20:30' });
   const [loadingSite, setLoadingSite] = useState(false);
   const [savingSite, setSavingSite] = useState(false);
   
@@ -928,6 +928,23 @@ const Parameters = () => {
                   placeholder="Ville du magasin"
                   className="site-input"
                 />
+              </div>
+              
+              <div className="site-item">
+                <label htmlFor="site-closing-time">
+                  <span className="site-icon">🕗</span>
+                  Heure de fermeture du magasin
+                </label>
+                <input
+                  id="site-closing-time"
+                  type="time"
+                  value={site.closingTime || '20:30'}
+                  onChange={(e) => handleSiteChange('closingTime', e.target.value)}
+                  className="site-input"
+                />
+                <small>
+                  La ligne Effectif des vendeurs est verte quand une personne ouvre à 06h00 et deux personnes finissent à cette heure.
+                </small>
               </div>
               
               <div className="site-actions">
