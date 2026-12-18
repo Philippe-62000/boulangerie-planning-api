@@ -623,17 +623,36 @@ function recapWeeksFromDays(days, settings, contractedHours) {
     });
 }
 
-function withHolidayHours(days, holidayDates = []) {
+function isHolidayBlankOrRest(day) {
+  if (!day || day.day === 'Dimanche') return false;
+  if (day.kind === 'shifts' || day.kind === 'hours') return false;
+  const code = normalizedCode(day.code);
+  if (day.kind === 'code' && code && code !== 'REPOS') return false;
+  return true;
+}
+
+function withHolidayHours(days, holidayDates = [], contractedHours) {
   const set = new Set(holidayDates || []);
+  const credit = cpHoursForContract(contractedHours);
   return (days || []).map((raw) => {
     const day = plainDay(raw);
-    const isHoliday = set.has(day.date);
+    const isHoliday = !!day.date && set.has(day.date);
+    if (!isHoliday || day.day === 'Dimanche') {
+      return { ...day, isHoliday, holidayHours: 0 };
+    }
     const paid = Number(day.paidHours) || 0;
-    return {
-      ...day,
-      isHoliday,
-      holidayHours: isHoliday && paid > 0 ? paid : 0
-    };
+    if (isHolidayBlankOrRest(day)) {
+      return {
+        ...day,
+        isHoliday: true,
+        paidHours: credit,
+        holidayHours: credit
+      };
+    }
+    if ((day.kind === 'shifts' || day.kind === 'hours') && paid > 0) {
+      return { ...day, isHoliday: true, holidayHours: paid };
+    }
+    return { ...day, isHoliday: true, holidayHours: 0 };
   });
 }
 
@@ -668,7 +687,7 @@ function withCpHours(days, settings, contractedHours) {
 function summarizeDays(days, contractedHours, settings, holidayDates = [], adjacent = {}, flags = {}) {
   const refreshed = (days || []).map((day) => refreshDayComputation(day, settings, contractedHours));
   const withRest = applyRestAlerts(
-    withHolidayHours(withCpHours(refreshed, settings, contractedHours), holidayDates),
+    withHolidayHours(withCpHours(refreshed, settings, contractedHours), holidayDates, contractedHours),
     settings,
     adjacent
   );

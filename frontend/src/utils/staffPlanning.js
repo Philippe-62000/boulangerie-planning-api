@@ -144,7 +144,11 @@ export function buildExpenseLineHtml(expense = EMPTY_EXPENSE_LINE) {
 }
 
 export function rowPaidHours(row) {
-  const fromDays = (row?.days || []).reduce((sum, day) => sum + minutesFromHours(day.paidHours), 0);
+  const fromDays = (row?.days || []).reduce((sum, day) => (
+    sum
+    + minutesFromHours(day.paidHours)
+    + minutesFromHours(holidayCreditHours(day, row?.contractedHours))
+  ), 0);
   if (fromDays > 0) return fromDays / 60;
   return Number(row?.weeklyPaidHours) || 0;
 }
@@ -161,9 +165,32 @@ export function rowCpHours(row) {
   return Number(row?.weeklyCpHours) || 0;
 }
 
+function isHolidayBlankOrRest(day) {
+  if (!day?.isHoliday || day.day === 'Dimanche') return false;
+  if (day.kind === 'shifts' || day.kind === 'hours') return false;
+  const code = String(day.code || '').trim().toUpperCase();
+  if (day.kind === 'code' && code && code !== 'REPOS') return false;
+  return true;
+}
+
+export function holidayCreditHours(day, contractedHours) {
+  if (!isHolidayBlankOrRest(day)) return 0;
+  if ((Number(day.paidHours) || 0) > 0) return 0;
+  return cpHoursForContract(contractedHours);
+}
+
+export function holidayMajorationHours(day) {
+  if (!day?.isHoliday || day.day === 'Dimanche') return 0;
+  if (day.kind !== 'shifts' && day.kind !== 'hours') return 0;
+  const paid = Number(day.paidHours) || 0;
+  return paid > 0 ? paid : 0;
+}
+
 export function dayDisplayHours(day, contractedHours) {
   const paid = Number(day?.paidHours) || 0;
   if (paid > 0) return paid;
+  const credit = holidayCreditHours(day, contractedHours);
+  if (credit > 0) return credit;
   const cp = Number(day?.cpHours) || 0;
   if (cp > 0) return cp;
   if (day && day.kind === 'code' && String(day.code || '').toUpperCase() === 'CP') {
@@ -473,13 +500,17 @@ export function buildShopPrintHtml({ weekNumber, dates = [], rows = [], holidayD
         ? `<div class="pause${pauseText === 'sans pause' ? ' pause-none' : ''}">${pauseText}</div>`
         : '';
       const shown = dayDisplayHours(day, row.contractedHours);
+      const majoration = holidayMajorationHours(day);
       const hoursText = shown > 0 ? `<div class="hrs">${formatHours(shown)}</div>` : '';
+      const holidayText = majoration > 0
+        ? `<div class="hrs">majoré +${formatHours(majoration)}</div>`
+        : (day?.isHoliday ? '<div class="hrs">Férié</div>' : '');
       const comment = dayCommentText(day);
       const commentHtml = comment ? `<div class="day-comment">${escapeHtml(comment)}</div>` : '';
       const minorOver = (day?.alerts || []).some((alert) => alert.type === 'minor_max_day');
       const tdClass = minorOver ? ' class="minor-over"' : '';
       const minorMark = minorOver ? '<div class="minor">Mineur &gt; 8h</div>' : '';
-      return `<td${tdClass}>${label}${hoursText}${minorMark}${commentHtml}${pause}</td>`;
+      return `<td${tdClass}>${label}${hoursText}${holidayText}${minorMark}${commentHtml}${pause}</td>`;
     }).join('');
     const weekHours = rowWeekHours(row, true);
     const recup = rowRecupHours(row);

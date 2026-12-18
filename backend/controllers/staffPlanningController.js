@@ -425,10 +425,16 @@ function accumulateDayStats(stats, day, holidaySet) {
   const isRest = plain.kind === 'code' && hours.isRestCode(code);
   const isSick = (plain.sickDays || 0) > 0 || code === 'MAL';
   const isAbs = (plain.absenceHours || 0) > 0 || code === 'ABS';
-  const isWork = hours.isCfaCode(code)
+  const holidayCredit = isHoliday
+    && plain.day !== 'Dimanche'
+    && (plain.kind === 'empty' || !plain.kind || (plain.kind === 'code' && hours.isRestCode(code)))
+    && (Number(plain.holidayHours) || 0) > 0;
+  const isWork = !holidayCredit && (
+    hours.isCfaCode(code)
     || plain.kind === 'shifts'
     || plain.kind === 'hours'
-    || (Number(plain.paidHours) || 0) > 0;
+    || (Number(plain.paidHours) || 0) > 0
+  );
   const isOff = plain.kind === 'code' && hours.isOffCode(code);
 
   if (plain.day === 'Samedi') {
@@ -1348,11 +1354,16 @@ function buildPlanningEmail({
     const cells = hours.DAYS.map((dayName) => {
       const day = (row.days || []).find((item) => item.day === dayName);
       const label = day ? formatDayLabel(day) : '';
-      const paidHours = day && (day.paidHours || day.cpHours)
-        ? `<br/><small>${hours.formatHours(day.paidHours || day.cpHours)}</small>`
+      const shownHours = day && (day.paidHours || day.cpHours)
+        ? hours.formatHours(day.paidHours || day.cpHours)
         : '';
-      const holiday = day?.isHoliday && day.paidHours
-        ? '<br/><small>Férié (majoré)</small>'
+      const paidHours = shownHours ? `<br/><small>${shownHours}</small>` : '';
+      const workedHoliday = day?.isHoliday
+        && day.day !== 'Dimanche'
+        && (day.kind === 'shifts' || day.kind === 'hours')
+        && Number(day.paidHours) > 0;
+      const holiday = workedHoliday
+        ? `<br/><small>Férié majoré +${hours.formatHours(day.paidHours)}</small>`
         : (day?.isHoliday ? '<br/><small>Férié</small>' : '');
       const note = String(day?.comment || '').trim()
         ? `<br/><small>${escapeHtml(day.comment)}</small>`
