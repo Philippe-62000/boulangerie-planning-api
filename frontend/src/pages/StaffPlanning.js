@@ -40,6 +40,7 @@ import {
   formatStaffingCell,
   categoryDayStaffing,
   staffingCoverageTitle,
+  holidayMajorationHours,
   SHOP_CLOSE_CLOCK,
   groupRowsByCategory,
   isIsoDayFinished,
@@ -1201,10 +1202,10 @@ const StaffPlanning = () => {
                               {dayDisplayHours(day, row.contractedHours) > 0 && (
                                 <div className="sp-cell-hours">{formatHours(dayDisplayHours(day, row.contractedHours))}</div>
                               )}
-                              {holiday && day?.paidHours > 0 && (
-                                <div className="sp-cell-holiday-hint">majoré</div>
+                              {holidayMajorationHours(day) > 0 && (
+                                <div className="sp-cell-holiday-hint">majoré +{formatHours(holidayMajorationHours(day))}</div>
                               )}
-                              {holiday && !(day?.paidHours > 0) && (
+                              {holiday && holidayMajorationHours(day) <= 0 && (
                                 <div className="sp-cell-holiday-hint">Férié</div>
                               )}
                               {imperativeLabel && (

@@ -301,4 +301,38 @@ const cleared = hours.summarizeDays([
 ], 35, settings);
 assert.strictEqual(cleared.days[0].comment, '');
 
+const holidayWeek = ['Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi', 'Dimanche'].map((day, index) => ({
+  day,
+  date: `2026-05-${11 + index}`,
+  kind: day === 'Mardi' ? 'code' : 'empty',
+  code: day === 'Mardi' ? 'REPOS' : ''
+}));
+const holiday35 = hours.summarizeDays(holidayWeek, 35, settings, ['2026-05-12', '2026-05-14', '2026-05-17']);
+const jeudi35 = holiday35.days.find((day) => day.day === 'Jeudi');
+const mardi35 = holiday35.days.find((day) => day.day === 'Mardi');
+const dimanche35 = holiday35.days.find((day) => day.day === 'Dimanche');
+assert.strictEqual(hours.formatHours(jeudi35.paidHours), '5h50');
+assert.strictEqual(hours.formatHours(jeudi35.holidayHours), '5h50');
+assert.strictEqual(hours.formatHours(mardi35.paidHours), '5h50');
+assert.strictEqual(dimanche35.paidHours, 0);
+const holiday39 = hours.summarizeDays(holidayWeek, 39, settings, ['2026-05-14']);
+assert.strictEqual(hours.formatHours(holiday39.days.find((day) => day.day === 'Jeudi').paidHours), '6h30');
+const workedHoliday = hours.summarizeDays([
+  {
+    day: 'Jeudi',
+    date: '2026-05-14',
+    kind: 'shifts',
+    shifts: [{ startTime: '08:00', endTime: '14:30' }]
+  }
+], 35, settings, ['2026-05-14']);
+assert.strictEqual(hours.formatHours(workedHoliday.days[0].paidHours), '6h');
+assert.strictEqual(hours.formatHours(workedHoliday.days[0].holidayHours), '6h');
+assert.strictEqual(hours.formatHours(workedHoliday.weeklyPaidHours), '6h');
+const cpHoliday = hours.summarizeDays([
+  { day: 'Jeudi', date: '2026-05-14', kind: 'code', code: 'CP' }
+], 35, settings, ['2026-05-14']);
+assert.strictEqual(cpHoliday.days[0].paidHours, 0);
+assert.strictEqual(hours.formatHours(cpHoliday.days[0].cpHours), '5h50');
+assert.strictEqual(cpHoliday.days[0].holidayHours, 0);
+
 console.log('staff planning hours tests OK');

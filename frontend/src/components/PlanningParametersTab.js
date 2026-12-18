@@ -222,8 +222,9 @@ const PlanningParametersTab = () => {
           et alimente le compteur maladie du mois. Les congés payés (CP) valent le volume du contrat divisé
           par 6 : une semaine complète = 6 jours de CP + 1 repos (0 h), soit 35 h ou 39 h selon le contrat.
           Les jours fériés officiels français sont cochés automatiquement à chaque nouvelle année
-          (Pâques, 1er mai, 14 juillet, etc.). On peut toujours décocher un jour dans la grille : les heures
-          travaillées un jour férié sont majorées.
+          (Pâques, 1er mai, 14 juillet, etc.). On peut toujours décocher un jour dans la grille.
+          Un férié en repos ou non renseigné compte le contrat divisé par 6 (5h50 en 35h, 6h30 en 39h).
+          Une journée travaillée garde l’horaire réel, majoré de 100 %. Un dimanche férié reste compté en dimanche.
         </p>
         <div className="table-container">
           <table className="sp-words-table">
